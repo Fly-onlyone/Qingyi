@@ -26,6 +26,8 @@ This skill's base directory (shown when the skill loads) is called `<skill>` bel
 - `git status` on the main branch: uncommitted work there ships too, or is set aside. It is never ignored.
 - The current version, the newest tag, and what is in the package output folder.
 - When the project tests in a guest: `Get-VM`, `Get-VMSnapshot -VMName *`, free memory, `ffmpeg`.
+- What the run will lean on, tried now and not in the middle: the tools a gate reads through (an error tracker's tools, the report's publisher) answer; the login a guest is to get still is where the test script takes it from (a host that moved to a gateway keeps none in the usual file).
+- What is already owed: open items of the work-state list, a scanner's open alerts, a clean-up the user was left with. The release settles them or step 3 asks about them. They are not found again in the final message.
 
 Never `cd` into a worktree: the shell then holds its folder and `git worktree remove` fails with "Permission denied". Use `git -C`.
 
@@ -42,7 +44,9 @@ Ask them in rounds with `AskUserQuestion`, each with a recommended answer. Look 
 | Version | minor bump for features, patch for fixes, major for a breaking change |
 | Guest test | when the project has one: the passes its facts name |
 | Anything that uses the user's accounts in the guest (a login, a token) | ask every time |
-| A defect found by the guest test or CI | fix, rerun, tag only when clean |
+| A finding of any severity, from a case, a screenshot, a log, an error report or a picture meant for the docs | fix it before the tag, rerun what it touches (section 7, "Nothing found is shipped open") |
+| A finding the run cannot fix (a design choice, days of work) | ask before the tag: fix first, ship as a known issue, or hold the release. Never decide it alone and list it afterwards |
+| Items already owed that the release meets (step 2) | do them in the run; ask only where one needs the user's word |
 | Guest scope | new cases for new features, update from the previous version, a run against the published release |
 | Guest run's scope: which suites and passes may shrink | as the project's facts say; each part skipped is named in the report with the reason |
 | Docs | the files the facts name |
@@ -81,15 +85,27 @@ A worktree is finished when its session says so, not when its folder looks clean
 
 - **With a guest test**: follow `qingyi:clean-vm-test` and the project's guest notes. Add a case to the project's test script for each new feature, before the run.
 - **Without one**: install or unpack the package into a fresh folder on this machine and run what its docs promise, as written.
-- Run long tests in the background, with the output sent to a log file, and follow that file.
+- Run long tests detached, with the output sent to a log file, and follow that file. Wait for a guest run with foreground calls of a few minutes each: a background waiter is the first thing stopped when the host runs low on memory beside a guest, and nothing then wakes the session.
 - Read every screenshot. For a guest test, the report is the one `qingyi:clean-vm-test` requires (an Artifact `report.html` with a link file; `report.md` only as its fallback). For a test without a guest, write `report.md` in the report folder, summary first.
-- A defect: fix on the main branch, run the checks, package again, rerun the cases it touches (not the whole pass) into a new report folder.
+- A finding: fix on the main branch, run the checks, package again, rerun the cases it touches (not the whole pass) into a new report folder. Which findings: all of them, see "Nothing found is shipped open" below.
 - Keep the guest run short, as `qingyi:clean-vm-test` says in "Keep the run fast". Prove a change to the test rig on a few cases with `-Only` first; run the full pass once, at the end.
 - Run what the change can break, and say in the report what was skipped and why. Only when the project's facts say so:
   - a suite that tests code unchanged since the previous release (for example real third-party servers, when the code that talks to them is untouched) may be skipped;
   - the second pass on another machine profile (no graphics card) may be the cases that draw or move;
   - the pass against the published package (step 9) is the two or three cases that need the published files.
 - Afterwards the guest is off (`Get-VM`); the VM and its checkpoints stay.
+
+### Nothing found is shipped open
+
+The user asked for a release that was tested, not for a list of what the test found. A finding that the final message hands back as "open, yours to decide" was a job this run left undone.
+
+1. **Read everything before building the fix.** Every screenshot, the logs, the error reports and the pictures taken for the docs of a pass are read first, and only then is the list of findings made. A review that comes back after the rebuild has started misses that rebuild.
+2. **One list, one rebuild.** Every finding on the list goes into the same fix round: the failed case, and also the wrong tooltip, the noisy log line, the picture that does not show what its case is about.
+3. **Severity does not decide what ships.** "Low" decides the order, never whether. Cosmetic defects, error reports that say nothing a developer can act on, and leftovers are fixed before the tag like a failed case.
+4. **"The test made it" is not a verdict.** When a case makes an error on purpose, ask whether a user or another program can make the same one in normal use. If so, the product is wrong: fix it there. A list of expected errors in the test script is for what only the test can make.
+5. **Pictures for the docs are judged like cases.** One that is half drawn, shows test data or misses its subject is taken again, after its capture is fixed, before the docs are committed. Docs never go out with old and new pictures mixed because a retake cost a guest run.
+6. **What the run cannot fix is asked, before the tag.** `AskUserQuestion`: fix first, ship as a known issue, or hold the release. Shipped as a known issue, it goes into the changelog or the known issues of the docs, in the release's own commit.
+7. **The check before the tag.** Write the list of everything found since the run began, each with its state: fixed and rerun, or decided by the user. One entry without either: no tag yet.
 
 A login handed to the guest follows these rules: only a short-lived access token, never a refresh token (a renewal in the guest can end the login on the host, and every session on it); never printed, logged or passed on a command line; no checkpoint while it is in the guest; removed at the end. When the token would expire during the run, or does not work, ask the user to log in by hand in the guest. Do not look for another way in.
 
@@ -103,7 +119,7 @@ Update the files the facts name: changelog, roadmap, README status and features,
 2. Tag in the project's format and push the tag (`git tag v<version>`, `git push origin v<version>`). The tag must match the version in the files. Watch the release workflows the same way.
 3. `gh release view v<version>`: every asset the facts name is there, with its checksum.
 4. A workflow that fails after the tag is pushed: fix forward and run the workflow again. Moving or deleting a pushed tag is the user's decision.
-5. With a guest test: run it once more against the published package, downloaded from the release. Record the run in the docs, commit, push.
+5. With a guest test: run it once more against the published package, downloaded from the release. Try its case list on the local package first, in the main run: a case that needs an installation must have its install cases in the list, or it fails on the published files for a reason of the list alone. Record the run in the docs, commit, push.
 6. Run the project's clean-up command, if any. Close the work-state list.
 
 ## 10. Power action at the end
@@ -114,6 +130,7 @@ Load `qingyi:sleep` for sleep or hibernate, or `qingyi:shutdown` for a shutdown,
 - **The goal holds.** When it does not, the report says why, and the action runs only if the user said it runs either way.
 - **Everything is pushed**; `git status` is clean; every guest is off; no background task of this session is running.
 - A run takes hours. When the user wants the action "also when you run out of usage", start that skill's watchdog at the start of the run, not at the end.
+- While a watchdog is armed, a turn that ends is a clock that runs. A tool call refused for an outage (the permission service is down, a server does not answer) is tried again after a short wait, and again; the turn does not end on it. Ending it left a release half published and the machine counting down to the power action.
 
 Then run, as the last tool call of the session, with a tool timeout of 300000 ms, the one for the action the user named:
 
@@ -138,6 +155,12 @@ pwsh -NoProfile -File <skill>/../shutdown/scripts/power.ps1 -Reason "The release
 - Every pass with the graphics card copied the host's 2 GB driver into the guest, 3.5 to 8 minutes, because the checkpoint held an older driver. Retaking the checkpoint once took 6 minutes.
 - A release day had five passes (main, a rerun, a servers pass, a one-case rerun, the published-package pass), each repeating 5 to 7 minutes of setup. Plan the passes before the first one, and shrink the later ones as the facts allow.
 - A change to the test rig was proven only by a full pass, an hour per try. Prove it on a few cases first.
+- A release was tagged with five things handed back to the user as "open": an error report a real client could cause, filed as "the test made it"; a tooltip over a menu's first row, filed as "low"; four doc pictures left in the old look because a retake cost a guest run; a scanner's alerts nobody read; a clean-up owed from the day before. The user's answer: why were these not fixed during the release. They were all fixable in the run; two belonged in a rebuild that was already under way. See "Nothing found is shipped open".
+- The screenshots of the main pass were read while the rebuild for the first defect was compiling. The second defect, found by that reading, missed the rebuild and was shipped.
+- A background command that waited for the guest run was stopped by Claude Code for low memory, and nothing was left to wake the session. Wait in the foreground.
+- A tool call was refused because a permission service was down; the turn ended there, at midnight, with the tag pushed and the published check not run. The session sat idle for seven hours, and the shutdown watchdog fired on a release that was not finished.
+- The host had moved its sign-in to a gateway the day before. The run learned in the middle that there was no login to hand to the guest, that the error tracker's tools had dropped out, and at the end that the report could not be published. Each is a two-minute check in step 2.
+- The pass against the published package listed a case that needs an installation, and no install case. It failed with every check false, and cost one more guest run.
 
 ## Additional Resources
 
