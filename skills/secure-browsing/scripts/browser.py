@@ -5,7 +5,14 @@
 already defined. Logins stay in the profile from setup_profile.py after the browser closes.
 
 Every `start` first brings everything to its newest version, and refuses to start when it cannot:
-the Playwright package (newest on PyPI), its Firefox build, Betterfox and uBlock Origin.
+the Playwright package (newest on PyPI), its Firefox build, Betterfox and uBlock Origin. It also says
+when that Firefox build is older than Mozilla's current release.
+
+A running server holds a lock on run/serve.lock for its whole life. The lock, not a saved pid, says
+whether the browser runs: a lock dies with its process, while a pid can belong to another program
+after a crash or a reboot.
+
+Code and output pass as UTF-8 on every system, so text in any language survives the round trip.
 
 Usage:
   browser.py start [--url URL] [--headless] [--profile DIR]
@@ -34,6 +41,7 @@ from pathlib import Path
 HOME = Path.home() / ".qingyi" / "secure-browsing"
 RUN = HOME / "run"
 PID_FILE = RUN / "serve.pid"
+LOCK_FILE = RUN / "serve.lock"
 READY_FILE = RUN / "ready.json"
 STOP_FILE = RUN / "stop"
 LOG_FILE = RUN / "serve.log"
@@ -41,6 +49,8 @@ CMD_DIR = RUN / "cmd"
 
 # Playwright's Firefox build ships playwright.cfg, which turns these off for test runs. They are the
 # Firefox defaults that Betterfox builds on, so the launcher sets them back over the Juggler protocol.
+# The build has no Google Safe Browsing key, so the Google malware and phishing lists never download;
+# the safebrowsing switches still matter for Mozilla's own lists, such as blockedURIs.
 RESTORED_PREFS = {
     "browser.safebrowsing.malware.enabled": True,
     "browser.safebrowsing.phishing.enabled": True,
@@ -53,7 +63,11 @@ RESTORED_PREFS = {
     "dom.security.https_first": True,
     "services.settings.server": "https://firefox.settings.services.mozilla.com/v1",
     "security.enterprise_roots.enabled": False,
+    "extensions.blocklist.enabled": True,  # Mozilla's block list of malicious add-ons
+    "extensions.update.enabled": True,  # add-ons the skill does not manage still get updates
+    "security.fileuri.strict_origin_policy": True,  # a local HTML file cannot read the files beside it
 }
+MOZILLA_VERSIONS = "https://product-details.mozilla.org/1.0/firefox_versions.json"
 
 CONTROLS_JS = """() => {
   const vis = e => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
@@ -70,33 +84,56 @@ CONTROLS_JS = """() => {
 }"""
 
 
-def alive(pid: int) -> bool:
-    if os.name == "nt":
-        import ctypes
+def open_lock() -> int:
+    RUN.mkdir(parents=True, exist_ok=True)
+    return os.open(LOCK_FILE, os.O_RDWR | os.O_CREAT)
 
-        kernel32 = ctypes.windll.kernel32
-        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-        if not handle:
-            return False
-        code = ctypes.c_ulong()
-        ok = kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
-        kernel32.CloseHandle(handle)
-        return bool(ok) and code.value == 259  # STILL_ACTIVE
+
+def try_lock(fd: int) -> bool:
+    """Take the run lock without waiting. Return True when this process now holds it."""
     try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
+        if os.name == "nt":
+            import msvcrt
+
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
         return False
-    except PermissionError:
-        return True
     return True
 
 
-def server_pid() -> int | None:
+def server_running() -> bool:
+    """True while a server holds the run lock."""
+    fd = open_lock()
     try:
-        pid = int(PID_FILE.read_text())
+        if not try_lock(fd):
+            return True
+        if os.name == "nt":  # Windows frees a lock left on a closed file only eventually
+            import msvcrt
+
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        return False
+    finally:
+        os.close(fd)
+
+
+def server_pid() -> int | None:
+    """The pid of the running server, or None when no server holds the lock."""
+    if not server_running():
+        return None
+    try:
+        return int(PID_FILE.read_text())
     except (OSError, ValueError):
         return None
-    return pid if alive(pid) else None
+
+
+def read_log(chars: int) -> str:
+    return LOG_FILE.read_text(encoding="utf-8", errors="replace")[-chars:]
 
 
 def kill_tree(pid: int) -> None:
@@ -137,6 +174,28 @@ def ensure_latest_firefox() -> str | None:
     return None
 
 
+def mozilla_latest_firefox() -> str | None:
+    """Mozilla's current Firefox release, or None when it cannot be read."""
+    request = urllib.request.Request(MOZILLA_VERSIONS, headers={"User-Agent": "qingyi"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return json.load(response)["LATEST_FIREFOX_VERSION"]
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def firefox_gap(build: str, latest: str | None) -> str | None:
+    """A note for the user when Playwright's Firefox build is older than Mozilla's release."""
+    if latest is None:
+        return "behind: could not read Mozilla's current Firefox version, so the build was not compared"
+    if version_tuple(build) < version_tuple(latest):
+        return (
+            f"behind: Playwright's newest Firefox is {build}, Mozilla's current release is {latest}; "
+            f"security fixes released after {build} are missing"
+        )
+    return None
+
+
 def reset_run_dir() -> None:
     RUN.mkdir(parents=True, exist_ok=True)
     CMD_DIR.mkdir(exist_ok=True)
@@ -148,6 +207,15 @@ def reset_run_dir() -> None:
 
 
 def serve(args) -> int:
+    lock = open_lock()  # stays open, and so locked, until this process ends
+    for _ in range(50):  # a client may hold the lock for a moment while it checks
+        if try_lock(lock):
+            break
+        time.sleep(0.1)
+    else:
+        print("another server holds the run lock; not starting a second one", flush=True)
+        return 1
+    PID_FILE.write_text(str(os.getpid()))
     try:
         return serve_browser(args)
     finally:
@@ -224,29 +292,38 @@ def run_command(cmd: Path, ns: dict, current) -> None:
 
 
 def start(args) -> int:
-    if pid := server_pid():
-        print(f"already running (pid {pid}); use exec, or stop first")
+    if server_running():
+        print(f"already running (pid {server_pid() or 'unknown'}); use exec, or stop first")
         return 1
     profile = Path(args.profile).expanduser().resolve()
     if error := ensure_latest_firefox():
         print(error)
         return 1
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from setup_profile import refresh  # the newest Betterfox and uBlock Origin, before every start
+    from setup_profile import UBO_ID, refresh  # the newest Betterfox and uBlock Origin, before every start
 
     try:
         for line in refresh(profile):
             print(f"updated: {line}")
-    except (OSError, ValueError, SystemExit) as error:
-        print(f"could not bring the profile up to date ({error}); not starting")
+    except (Exception, SystemExit) as error:  # noqa: BLE001 - any failure leaves the profile unchecked
+        print(f"could not bring the profile up to date ({type(error).__name__}: {error}); not starting")
         return 1
+    others = sorted(
+        name for item in (profile / "extensions").glob("*") if (name := item.name.removesuffix(".xpi")) != UBO_ID
+    )
+    if others:
+        print(
+            f"other add-ons: {', '.join(others)} (not managed by this skill; "
+            "Firefox checks them for updates while it runs)"
+        )
+    latest = mozilla_latest_firefox()
     reset_run_dir()
     cmd = [sys.executable, "-I", str(Path(__file__).resolve()), "serve", "--profile", str(args.profile)]
     if args.url:
         cmd += ["--url", args.url]
     if args.headless:
         cmd.append("--headless")
-    kwargs = {"stdout": LOG_FILE.open("w"), "stderr": subprocess.STDOUT, "stdin": subprocess.DEVNULL}
+    kwargs = {"stdout": LOG_FILE.open("wb"), "stderr": subprocess.STDOUT, "stdin": subprocess.DEVNULL}
     if os.name == "nt":
         # Break away from the caller's job object, so the browser outlives the shell that started it.
         detached = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
@@ -256,28 +333,34 @@ def start(args) -> int:
             proc = subprocess.Popen(cmd, creationflags=detached, **kwargs)
     else:
         proc = subprocess.Popen(cmd, start_new_session=True, **kwargs)
-    PID_FILE.write_text(str(proc.pid))
     deadline = time.time() + 90
     while time.time() < deadline:
         if READY_FILE.exists():
             ready = json.loads(READY_FILE.read_text())
-            print(f"ready: Firefox {ready['firefox']} (Playwright, newest), pid {proc.pid}, profile {ready['profile']}")
+            print(
+                f"ready: Firefox {ready['firefox']} (Playwright's newest build), pid {ready['pid']}, "
+                f"profile {ready['profile']}"
+            )
+            if gap := firefox_gap(ready["firefox"], latest):
+                print(gap)
             return 0
         if proc.poll() is not None:
             break
         time.sleep(0.3)
     if proc.poll() is None:
-        kill_tree(proc.pid)
-    PID_FILE.unlink(missing_ok=True)
-    print("browser did not start; log:\n" + LOG_FILE.read_text(errors="replace")[-3000:])
+        kill_tree(proc.pid)  # our own child, so this pid is certain
+        PID_FILE.unlink(missing_ok=True)
+    print("browser did not start; log:\n" + read_log(3000))
     return 1
 
 
 def exec_code(args) -> int:
-    if not server_pid():
+    if not server_running():
         print("not running; run: browser.py start --url <url>")
         return 1
-    code = Path(args.file).read_text(encoding="utf-8") if args.file else sys.stdin.read()
+    # Read bytes and decode them as UTF-8: a piped stdin would otherwise use the Windows code page.
+    raw = Path(args.file).read_bytes() if args.file else sys.stdin.buffer.read()
+    code = raw.decode("utf-8-sig")
     name = f"{time.time_ns()}-{uuid.uuid4().hex[:6]}"
     tmp = CMD_DIR / f"{name}.tmp"
     tmp.write_text(code, encoding="utf-8")
@@ -291,8 +374,8 @@ def exec_code(args) -> int:
             result.unlink()
             print(data["output"], end="")
             return 0 if data["ok"] else 1
-        if not server_pid():
-            print("the browser server stopped; log:\n" + LOG_FILE.read_text(errors="replace")[-2000:])
+        if not server_running():
+            print("the browser server stopped; log:\n" + read_log(2000))
             return 1
         time.sleep(0.2)
     try:
@@ -304,30 +387,38 @@ def exec_code(args) -> int:
 
 
 def status(_args) -> int:
-    pid = server_pid()
-    print(f"running (pid {pid})" if pid else "not running")
+    print(f"running (pid {server_pid() or 'unknown'})" if server_running() else "not running")
     return 0
 
 
 def stop(_args) -> int:
-    pid = server_pid()
-    if not pid:
+    if not server_running():
+        PID_FILE.unlink(missing_ok=True)  # left by a server that did not exit cleanly; its pid may be reused
         print("not running")
         return 0
     STOP_FILE.touch()
     deadline = time.time() + 30
-    while time.time() < deadline and alive(pid):
+    while time.time() < deadline and server_running():
         time.sleep(0.3)
-    if alive(pid):
-        kill_tree(pid)  # an exec that never returns keeps the server from reading the stop request
-        PID_FILE.unlink(missing_ok=True)
-        print(f"server pid {pid} did not exit in 30 s, so it and Firefox were killed; the last changes may be lost")
+    if not server_running():
+        print("stopped; logins stay in the profile")
+        return 0
+    # An exec that never returns keeps the server from reading the stop request. The server still holds
+    # the lock, so the pid it wrote is its own, not a reused one.
+    pid = server_pid()
+    if pid is None:
+        print("the server did not exit in 30 s and its pid file is unreadable, so nothing was killed")
         return 1
-    print("stopped; logins stay in the profile")
-    return 0
+    kill_tree(pid)
+    PID_FILE.unlink(missing_ok=True)
+    print(f"server pid {pid} did not exit in 30 s, so it and Firefox were killed; the last changes may be lost")
+    return 1
 
 
 def main() -> int:
+    # Piped output uses the Windows code page, which cannot hold most text; -I also ignores PYTHONUTF8.
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("start", "serve"):

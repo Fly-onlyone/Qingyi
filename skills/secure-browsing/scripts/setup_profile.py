@@ -1,8 +1,10 @@
 """Build or refresh the hardened Firefox profile that the secure-browsing skill drives.
 
 The profile gets Betterfox user.js (latest GitHub release), the Optional Hardening overrides below,
-and the signed uBlock Origin XPI from addons.mozilla.org. `browser.py start` calls refresh() before
-every start, so both stay at their newest versions; running this script rebuilds them in full.
+and the signed uBlock Origin XPI from addons.mozilla.org, checked against the SHA-256 that the
+addons.mozilla.org API lists for it (Firefox then checks the Mozilla signature). `browser.py start`
+calls refresh() before every start, so both stay at their newest versions; running this script
+rebuilds them in full.
 It writes only inside the profile folder and refuses while the secure browser runs.
 
 Usage: setup_profile.py [--profile DIR]
@@ -21,8 +23,8 @@ from pathlib import Path
 DEFAULT_HOME = Path.home() / ".qingyi" / "secure-browsing"
 BETTERFOX_RELEASE_API = "https://api.github.com/repos/yokoffing/Betterfox/releases/latest"
 BETTERFOX_USER_JS = "https://raw.githubusercontent.com/yokoffing/Betterfox/{tag}/user.js"
-UBO_XPI = "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi"
-UBO_API = "https://addons.mozilla.org/api/v5/addons/addon/ublock-origin/"
+AMO = "https://addons.mozilla.org/"
+UBO_API = AMO + "api/v5/addons/addon/ublock-origin/"
 STATE_FILE = "qingyi-secure-browsing.json"
 UBO_ID = "uBlock0@raymondhill.net"
 USER_AGENT = "qingyi-secure-browsing"
@@ -100,8 +102,17 @@ def install_user_js(profile: Path, tag: str) -> None:
     (profile / "user.js").write_text(betterfox.rstrip() + "\n" + overrides_block(), encoding="utf-8")
 
 
-def install_ublock(profile: Path) -> str:
-    data = fetch(UBO_XPI)
+def install_ublock(profile: Path, release: dict) -> str:
+    """Install the XPI that `release` (the API's current_version) names, after checking its SHA-256."""
+    algorithm, _, expected = release["file"]["hash"].partition(":")
+    if algorithm != "sha256" or not expected:
+        raise SystemExit(f"addons.mozilla.org lists hash {release['file']['hash']!r}, not a SHA-256; nothing written")
+    url = release["file"]["url"]
+    if not url.startswith(AMO):  # the address comes from the API, so pin where it may point
+        raise SystemExit(f"addons.mozilla.org lists the XPI at {url!r}, outside {AMO}; nothing written")
+    data = fetch(url)
+    if hashlib.sha256(data).hexdigest() != expected.lower():
+        raise SystemExit("downloaded XPI does not match the SHA-256 addons.mozilla.org lists; nothing written")
     with zipfile.ZipFile(io.BytesIO(data)) as xpi:
         names = set(xpi.namelist())
         manifest = json.loads(xpi.read("manifest.json"))
@@ -139,9 +150,10 @@ def refresh(profile: Path, force: bool = False) -> list[str]:
         install_user_js(profile, tag)
         changed.append(f"Betterfox user.js release {tag} with {sum(len(p) for _, p in OVERRIDES)} hardening prefs")
 
-    ubo = json.loads(fetch(UBO_API))["current_version"]["version"]
+    release = json.loads(fetch(UBO_API))["current_version"]
+    ubo = release["version"]
     if force or state.get("ublock_origin") != ubo or not (profile / "extensions" / f"{UBO_ID}.xpi").exists():
-        ubo = install_ublock(profile)
+        ubo = install_ublock(profile, release)
         changed.append(f"uBlock Origin {ubo}")
 
     state.update(betterfox_release=tag, overrides=overrides, ublock_origin=ubo, checked=now)
@@ -158,9 +170,9 @@ def main() -> int:
     profile: Path = args.profile.expanduser().resolve()
 
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from browser import server_pid  # browser.py imports only the standard library at load time
+    from browser import server_running  # browser.py imports only the standard library at load time
 
-    if server_pid():
+    if server_running():
         print("The secure browser is running. Stop it first: browser.py stop", file=sys.stderr)
         return 1
     print(f"profile: {profile}")
