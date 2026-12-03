@@ -35,7 +35,8 @@ To test the installed copy instead, run `claude plugin marketplace update qingyi
 
 ## Plugin Settings
 
-Settings are Claude Code plugin options, declared under `userConfig` in `.claude-plugin/plugin.json`. Users set them via
+The plugin declares no settings today (6.0.0 removed `excel_runner` with the Excel skills). A skill that needs one gets
+a Claude Code plugin option, declared under `userConfig` in `.claude-plugin/plugin.json`. Users set options via
 `/plugin` → Installed → qingyi → Configure options, `claude plugin install --config KEY=VALUE`, or
 `pluginConfigs["qingyi@qingyi"].options` in `~/.claude/settings.json`. Project-level settings files are ignored for
 plugin options, so there is no per-project override.
