@@ -1,0 +1,349 @@
+"""Keep one hardened Playwright Firefox open and run Python in it, one call at a time.
+
+`start` runs a small server that owns the browser, so it stays open between separate shell calls;
+`exec` sends it Python, which runs with `page` (the current tab) and `ctx` (the browser context)
+already defined. Logins stay in the profile from setup_profile.py after the browser closes.
+
+Every `start` first brings everything to its newest version, and refuses to start when it cannot:
+the Playwright package (newest on PyPI), its Firefox build, Betterfox and uBlock Origin.
+
+Usage:
+  browser.py start [--url URL] [--headless] [--profile DIR]
+  browser.py exec [--timeout SECONDS] [FILE]     # Python from FILE, or from stdin
+  browser.py status
+  browser.py stop
+
+Helpers inside exec: info() -> url and title; controls() -> visible buttons, links and text boxes;
+shot(path) -> screenshot of the current tab. Names assigned in one exec stay for the next one.
+"""
+
+import argparse
+import contextlib
+import io
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+import traceback
+import urllib.request
+import uuid
+from pathlib import Path
+
+HOME = Path.home() / ".qingyi" / "secure-browsing"
+RUN = HOME / "run"
+PID_FILE = RUN / "serve.pid"
+READY_FILE = RUN / "ready.json"
+STOP_FILE = RUN / "stop"
+LOG_FILE = RUN / "serve.log"
+CMD_DIR = RUN / "cmd"
+
+# Playwright's Firefox build ships playwright.cfg, which turns these off for test runs. They are the
+# Firefox defaults that Betterfox builds on, so the launcher sets them back over the Juggler protocol.
+RESTORED_PREFS = {
+    "browser.safebrowsing.malware.enabled": True,
+    "browser.safebrowsing.phishing.enabled": True,
+    "browser.safebrowsing.blockedURIs.enabled": True,
+    "browser.safebrowsing.downloads.enabled": True,
+    "browser.safebrowsing.provider.mozilla.updateURL": "moz-sbrs:://antitracking",
+    "privacy.trackingprotection.enabled": True,
+    "privacy.trackingprotection.pbmode.enabled": True,
+    "network.cookie.cookieBehavior": 5,
+    "dom.security.https_first": True,
+    "services.settings.server": "https://firefox.settings.services.mozilla.com/v1",
+    "security.enterprise_roots.enabled": False,
+}
+
+CONTROLS_JS = """() => {
+  const vis = e => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
+  const label = e => (e.innerText || e.getAttribute('aria-label') || e.getAttribute('title')
+    || e.getAttribute('placeholder') || '').trim().replace(/\\s+/g, ' ').slice(0, 60);
+  const pick = sel => [...document.querySelectorAll(sel)].filter(vis);
+  return {
+    buttons: pick('button,[role=button],input[type=submit]').map(label).filter(Boolean).slice(0, 60),
+    links: pick('a[href]').map(label).filter(Boolean).slice(0, 40),
+    inputs: pick('input:not([type=hidden]):not([type=submit]),textarea,[contenteditable=true],[role=textbox]')
+      .map(e => ({tag: e.tagName.toLowerCase(), type: e.type || '', name: e.name || '', label: label(e),
+                  cls: (e.className || '').toString().slice(0, 60)})).slice(0, 30),
+  };
+}"""
+
+
+def alive(pid: int) -> bool:
+    if os.name == "nt":
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        code = ctypes.c_ulong()
+        ok = kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+        kernel32.CloseHandle(handle)
+        return bool(ok) and code.value == 259  # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def server_pid() -> int | None:
+    try:
+        pid = int(PID_FILE.read_text())
+    except (OSError, ValueError):
+        return None
+    return pid if alive(pid) else None
+
+
+def kill_tree(pid: int) -> None:
+    """Kill the server and the Firefox it started."""
+    if os.name == "nt":
+        taskkill = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "taskkill.exe"
+        subprocess.run([str(taskkill), "/PID", str(pid), "/T", "/F"], capture_output=True, check=False)
+    else:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(pid, signal.SIGKILL)  # start_new_session made the server a group leader
+
+
+def version_tuple(text: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in text.split(".") if part.isdigit())
+
+
+def ensure_latest_firefox() -> str | None:
+    """Get the newest Playwright's Firefox in place. Return an error message, or None when done."""
+    from importlib.metadata import version
+
+    installed = version("playwright")
+    request = urllib.request.Request("https://pypi.org/pypi/playwright/json", headers={"User-Agent": "qingyi"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            latest = json.load(response)["info"]["version"]
+    except OSError as error:
+        return f"cannot check PyPI for a newer Playwright ({error}); not starting an unchecked browser"
+    if version_tuple(installed) < version_tuple(latest):
+        return (
+            f"Playwright {installed} is older than {latest}; start again with "
+            "`uv run --refresh-package playwright --with playwright ...` so uv fetches the new one"
+        )
+    install = subprocess.run(
+        [sys.executable, "-m", "playwright", "install", "firefox"], capture_output=True, text=True, check=False
+    )
+    if install.returncode != 0:
+        return "playwright install firefox failed:\n" + (install.stdout + install.stderr)[-2000:]
+    return None
+
+
+def reset_run_dir() -> None:
+    RUN.mkdir(parents=True, exist_ok=True)
+    CMD_DIR.mkdir(exist_ok=True)
+    for path in [READY_FILE, STOP_FILE, *CMD_DIR.iterdir()]:
+        path.unlink(missing_ok=True)
+
+
+# ---------- server ----------
+
+
+def serve(args) -> int:
+    try:
+        return serve_browser(args)
+    finally:
+        READY_FILE.unlink(missing_ok=True)
+        PID_FILE.unlink(missing_ok=True)
+
+
+def serve_browser(args) -> int:
+    from playwright.sync_api import Error, sync_playwright
+
+    profile = Path(args.profile).expanduser().resolve()
+    with sync_playwright() as p:
+        ctx = p.firefox.launch_persistent_context(
+            str(profile), headless=args.headless, firefox_user_prefs=RESTORED_PREFS, accept_downloads=True
+        )
+        page = ctx.pages[0] if ctx.pages else ctx.new_page()
+        if args.url:
+            try:
+                page.goto(args.url)
+            except Error as error:  # a blocked or slow start page must not stop the browser
+                print(f"start page: {str(error).splitlines()[0]}", flush=True)
+
+        ns: dict = {"ctx": ctx, "page": page, "p": p}
+
+        def current():
+            pg = ns.get("page")
+            if pg is None or pg.is_closed():
+                open_pages = [x for x in ctx.pages if not x.is_closed()]
+                pg = ns["page"] = open_pages[-1] if open_pages else ctx.new_page()
+            return pg
+
+        ns["info"] = lambda: {"url": current().url, "title": current().title()}
+        ns["controls"] = lambda: current().evaluate(CONTROLS_JS)
+        ns["shot"] = lambda path: current().screenshot(path=str(path)) and str(path)
+
+        ini = (Path(p.firefox.executable_path).parent / "application.ini").read_text(errors="replace")
+        firefox = next((line[8:] for line in ini.splitlines() if line.startswith("Version=")), "unknown")
+        READY_FILE.write_text(json.dumps({"pid": os.getpid(), "profile": str(profile), "firefox": firefox}))
+        print("ready", flush=True)
+        while not STOP_FILE.exists():
+            for cmd in sorted(CMD_DIR.glob("*.py")):
+                run_command(cmd, ns, current)
+            try:
+                current().wait_for_timeout(200)  # also lets Playwright handle browser events
+            except Error:
+                print("browser closed", flush=True)
+                break
+        with contextlib.suppress(Error):
+            ctx.close()  # a normal shutdown, so Firefox saves the session to the profile
+    return 0
+
+
+def run_command(cmd: Path, ns: dict, current) -> None:
+    out, ok = io.StringIO(), True
+    try:
+        code = cmd.read_text(encoding="utf-8")
+        cmd.unlink()  # whoever deletes the file first owns it: here the server, in exec_code the caller
+    except FileNotFoundError:
+        return  # the caller withdrew it after a timeout, so it must not run
+    try:
+        current()
+        with contextlib.redirect_stdout(out):
+            exec(compile(code, cmd.name, "exec"), ns)  # noqa: S102 - running the caller's code is this tool's job
+    except BaseException:  # noqa: BLE001 - report every failure, including SystemExit, to the caller
+        ok = False
+        out.write(traceback.format_exc())
+    result = cmd.with_suffix(".json")
+    tmp = result.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"ok": ok, "output": out.getvalue()}), encoding="utf-8")
+    tmp.replace(result)
+
+
+# ---------- client ----------
+
+
+def start(args) -> int:
+    if pid := server_pid():
+        print(f"already running (pid {pid}); use exec, or stop first")
+        return 1
+    profile = Path(args.profile).expanduser().resolve()
+    if error := ensure_latest_firefox():
+        print(error)
+        return 1
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from setup_profile import refresh  # the newest Betterfox and uBlock Origin, before every start
+
+    try:
+        for line in refresh(profile):
+            print(f"updated: {line}")
+    except (OSError, ValueError, SystemExit) as error:
+        print(f"could not bring the profile up to date ({error}); not starting")
+        return 1
+    reset_run_dir()
+    cmd = [sys.executable, "-I", str(Path(__file__).resolve()), "serve", "--profile", str(args.profile)]
+    if args.url:
+        cmd += ["--url", args.url]
+    if args.headless:
+        cmd.append("--headless")
+    kwargs = {"stdout": LOG_FILE.open("w"), "stderr": subprocess.STDOUT, "stdin": subprocess.DEVNULL}
+    if os.name == "nt":
+        # Break away from the caller's job object, so the browser outlives the shell that started it.
+        detached = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+        try:
+            proc = subprocess.Popen(cmd, creationflags=detached | subprocess.CREATE_BREAKAWAY_FROM_JOB, **kwargs)
+        except PermissionError:  # the job forbids breakaway
+            proc = subprocess.Popen(cmd, creationflags=detached, **kwargs)
+    else:
+        proc = subprocess.Popen(cmd, start_new_session=True, **kwargs)
+    PID_FILE.write_text(str(proc.pid))
+    deadline = time.time() + 90
+    while time.time() < deadline:
+        if READY_FILE.exists():
+            ready = json.loads(READY_FILE.read_text())
+            print(f"ready: Firefox {ready['firefox']} (Playwright, newest), pid {proc.pid}, profile {ready['profile']}")
+            return 0
+        if proc.poll() is not None:
+            break
+        time.sleep(0.3)
+    if proc.poll() is None:
+        kill_tree(proc.pid)
+    PID_FILE.unlink(missing_ok=True)
+    print("browser did not start; log:\n" + LOG_FILE.read_text(errors="replace")[-3000:])
+    return 1
+
+
+def exec_code(args) -> int:
+    if not server_pid():
+        print("not running; run: browser.py start --url <url>")
+        return 1
+    code = Path(args.file).read_text(encoding="utf-8") if args.file else sys.stdin.read()
+    name = f"{time.time_ns()}-{uuid.uuid4().hex[:6]}"
+    tmp = CMD_DIR / f"{name}.tmp"
+    tmp.write_text(code, encoding="utf-8")
+    command = CMD_DIR / f"{name}.py"
+    tmp.replace(command)
+    result = CMD_DIR / f"{name}.json"
+    deadline = time.time() + args.timeout
+    while time.time() < deadline:
+        if result.exists():
+            data = json.loads(result.read_text(encoding="utf-8"))
+            result.unlink()
+            print(data["output"], end="")
+            return 0 if data["ok"] else 1
+        if not server_pid():
+            print("the browser server stopped; log:\n" + LOG_FILE.read_text(errors="replace")[-2000:])
+            return 1
+        time.sleep(0.2)
+    try:
+        command.unlink()  # still queued: withdraw it, so it cannot run later
+        print(f"no result after {args.timeout} s; the browser was busy, and this code was withdrawn without running")
+    except FileNotFoundError:
+        print(f"no result after {args.timeout} s; the code is still running. Check with info() before acting again")
+    return 2
+
+
+def status(_args) -> int:
+    pid = server_pid()
+    print(f"running (pid {pid})" if pid else "not running")
+    return 0
+
+
+def stop(_args) -> int:
+    pid = server_pid()
+    if not pid:
+        print("not running")
+        return 0
+    STOP_FILE.touch()
+    deadline = time.time() + 30
+    while time.time() < deadline and alive(pid):
+        time.sleep(0.3)
+    if alive(pid):
+        kill_tree(pid)  # an exec that never returns keeps the server from reading the stop request
+        PID_FILE.unlink(missing_ok=True)
+        print(f"server pid {pid} did not exit in 30 s, so it and Firefox were killed; the last changes may be lost")
+        return 1
+    print("stopped; logins stay in the profile")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+    for name in ("start", "serve"):
+        sp = sub.add_parser(name)
+        sp.add_argument("--url")
+        sp.add_argument("--headless", action="store_true")
+        sp.add_argument("--profile", default=str(HOME / "firefox-profile"))
+    sp = sub.add_parser("exec")
+    sp.add_argument("file", nargs="?")
+    sp.add_argument("--timeout", type=float, default=120)
+    sub.add_parser("status")
+    sub.add_parser("stop")
+    args = parser.parse_args()
+    handlers = {"start": start, "serve": serve, "exec": exec_code, "status": status, "stop": stop}
+    return handlers[args.command](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

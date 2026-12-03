@@ -155,7 +155,7 @@ In a repository that someone else maintains, contribute code only.
   - agent files: CLAUDE.md, AGENTS.md, `.claude/`;
   - plans, reports, and summaries.
 - Scratch output goes to the scratchpad, never into the repository.
-- This overrides "Post-Feature Documentation Update" below, and any skill or hook that writes docs, notes, or agent files (`/init`, `/qingyi:project-init`, `qingyi:obsidian-init`, `codewiki:write-notes`). Do not run them there, and ignore hook messages that suggest them.
+- This overrides "Post-Feature Documentation Update" below, and any skill or hook that writes docs, notes, or agent files (`/init`, `/qingyi:project-init`, `codewiki:write-notes`). Do not run them there, and ignore hook messages that suggest them.
 - Only the user's explicit request in the current session, naming the file, lifts this for that file.
 
 ---

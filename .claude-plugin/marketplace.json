@@ -7,14 +7,14 @@
   },
   "metadata": {
     "description": "Project configuration, conventional commits, and reusable skills",
-    "version": "5.4.0"
+    "version": "6.0.0"
   },
   "plugins": [
     {
       "name": "qingyi",
       "source": "./",
-      "description": "Enhanced /qingyi:project-init command, reusable skills (clean-vm-test, commit, commit-push, Excel, Sentry, merge-worktree, merge-worktree-no-commit, fetch-notion-tasks, obsidian-init, remove-deadcode, rewrite-history, setup-permission, ship-release, shutdown, sleep, temp-style-editor, watch-merge-worktree).",
-      "version": "5.4.0",
+      "description": "Enhanced /qingyi:project-init command, reusable skills (clean-vm-test, commit, commit-push, Sentry, merge-worktree, merge-worktree-no-commit, fetch-notion-tasks, remove-deadcode, rewrite-history, secure-browsing, setup-permission, ship-release, shutdown, sleep, temp-style-editor, watch-merge-worktree).",
+      "version": "6.0.0",
       "author": {
         "name": "Fly"
       },
@@ -32,7 +32,6 @@
         "commit",
         "commit-push",
         "conventional-commits",
-        "excel",
         "sentry",
         "merge-worktree",
         "merge-worktree-no-commit",
@@ -40,12 +39,16 @@
         "worktree",
         "fetch-notion-tasks",
         "notion",
-        "obsidian-init",
-        "obsidian",
         "remove-deadcode",
         "dead-code",
         "rewrite-history",
         "git-filter-repo",
+        "secure-browsing",
+        "browser",
+        "playwright",
+        "firefox",
+        "betterfox",
+        "ublock-origin",
         "setup-permission",
         "ship-release",
         "release",

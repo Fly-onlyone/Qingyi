@@ -2,7 +2,7 @@
 
 > Claude Code plugin for project initialization and reusable skills.
 
-![version](https://img.shields.io/badge/version-5.4.0-blue)
+![version](https://img.shields.io/badge/version-6.0.0-blue)
 ![license](https://img.shields.io/badge/license-GPL--3.0-green)
 
 ## Features
@@ -15,14 +15,13 @@
   - `clean-vm-test` — Install a Windows package into a clean Hyper-V guest, drive it by keyboard and mouse, keep screenshots and a recording, and publish the report as a Claude Artifact
   - `commit` — Conventional commits (asks before push)
   - `commit-push` — Autonomous commit + push
-  - `excel-read` / `excel-edit` — Read, analyze, write, and style `.xlsx` files
   - `merge-worktree` — Merge and clean up git worktrees (auto-commits dirty WIP)
   - `merge-worktree-no-commit` — Land worktree changes via stash, leaving WIP uncommitted
   - `watch-merge-worktree` — Watch the other Claude Code sessions working in worktrees, relay what they need from you, and run `merge-worktree` once all are done
   - `fetch-notion-tasks` — Notion task retrieval, description rewriting, and parallel execution across one worktree per task
-  - `obsidian-init` — Scaffold an Obsidian vault that documents a codebase as atomic, graph-linked notes
   - `remove-deadcode` — Systematic dead-code detection
   - `rewrite-history` — Edit old commit messages via `git-filter-repo`
+  - `secure-browsing` — Do web tasks in one hardened Playwright Firefox (Betterfox, its Optional Hardening, uBlock Origin) on a profile of its own that keeps logins; every start updates Playwright's Firefox, Betterfox and uBlock Origin to their newest versions, and the user logs in themselves
   - `sentry-deploy` — Deploy and configure Sentry error tracking with privacy-first defaults (no end-user PII unless opted in)
   - `setup-permission` — Generate Claude Code permission rules
   - `shutdown` — Shut down the computer when the work is over, only once the other sessions are idle, with a Windows countdown first, and a watchdog that acts when the session stops at a usage limit
@@ -45,9 +44,8 @@ Install only what the skills you use need.
 
 | Skill                                     | Requires                                                                                             |
 |-------------------------------------------|------------------------------------------------------------------------------------------------------|
-| `excel-read` / `excel-edit`               | Python 3 + `openpyxl` (`pip install openpyxl`); runner set by `excel_runner`                         |
-| `obsidian-init`                           | Python 3 (Layer 1 integrity script). Optional: Obsidian 1.12+ with CLI enabled, for graph verification |
 | `rewrite-history`                         | `git-filter-repo` (`pip install git-filter-repo`)                                                    |
+| `secure-browsing`                         | `uv` (it brings Python, Playwright and Playwright's Firefox); network access to PyPI, the Playwright CDN, GitHub and addons.mozilla.org, because every start checks for updates |
 | `fetch-notion-tasks`                      | Notion MCP server                                                                                    |
 | `sentry-deploy`                           | Sentry MCP server; Context7 MCP (SDK docs lookup)                                                    |
 | `remove-deadcode`                         | Optional per language: `vulture` (Python), `knip` (TypeScript/JS)                                    |
@@ -127,43 +125,6 @@ claude plugin marketplace remove qingyi
 ```
 
 Removing the marketplace also uninstalls every plugin installed from it. On Windows, `scripts\uninstall.bat` runs both commands.
-
-## Plugin Settings
-
-Qingyi declares its settings as Claude Code [plugin options](https://code.claude.com/docs/en/plugins-reference#user-configuration) (`userConfig` in `.claude-plugin/plugin.json`).
-
-| Option         | Type             | Default  | Used by                    | Purpose                                                                     |
-|----------------|------------------|----------|----------------------------|-----------------------------------------------------------------------------|
-| `excel_runner` | string           | `python` | `excel-read`, `excel-edit` | Command prefix for running Python scripts (e.g. `uv run python`)            |
-
-### Set the options
-
-Any of these works:
-
-- **In a session:** run `/plugin`, open the **Installed** tab, select `qingyi`, and choose **Configure options**. `excel_runner` also appears as a row in `/config`.
-- **At install, from your shell:**
-
-  ```bash
-  claude plugin install qingyi@qingyi --config excel_runner="uv run python"
-  ```
-
-- **In `~/.claude/settings.json`:**
-
-  ```json
-  {
-    "pluginConfigs": {
-      "qingyi@qingyi": {
-        "options": {
-          "excel_runner": "uv run python"
-        }
-      }
-    }
-  }
-  ```
-
-To see which options are set, run `claude plugin configure qingyi@qingyi`.
-
-Options apply to every project. Claude Code reads them from user settings, a `--settings` file, or managed settings, and ignores them in a project's `.claude/settings.json`. Options left unset use the defaults above.
 
 ## Documentation
 
