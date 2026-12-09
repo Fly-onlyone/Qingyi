@@ -6,33 +6,40 @@ These rules apply to ALL projects.
 
 ## Tool Routing
 
-**Primary Rule:** Use IDE MCP for searching only. Use default `Read` and `Edit` for reading and editing files.
+Most tools are deferred: the session lists their names, and each MCP server's own instructions say when to use it. Follow those. This section covers only what they cannot: which tool to prefer when two fit, and how to call the IDE.
 
-IDE tools are not called directly. Invoke them through `mcp__idea__execute_tool` with a `command` string (e.g. `search_in_files_by_text ...`) and pass `projectPath`.
+Load deferred tools with one `ToolSearch` call: `select:` followed by every tool the task needs, comma-separated.
 
-```
-START
-  │
-  ├─► IDE MCP CONNECTED + IN PROJECT?
-  │     │
-  │     ├─ Find files ─────────────────────────────── ► IDE: find_files_by_name_keyword, find_files_by_glob
-  │     ├─ Search content ─────────────────────────── ► IDE: search_in_files_by_text, search_in_files_by_regex
-  │     ├─ Explore structure ──────────────────────── ► IDE: list_directory_tree, get_all_open_file_paths, get_symbol_info
-  │     ├─ READ / EDIT files ──────────────────────── ► Default `Read` / `Edit`
-  │     └─ Regex with context lines / multiline ──── ► Default `Grep`
-  │
-  ├─► IDE NOT CONNECTED / OUTSIDE PROJECT / STALE INDEX ► Default (`Read`, `Edit`, `Grep`, `Glob`)
-  │
-  ├─► WEB RESEARCH (prefer MCP/skills over default WebSearch)
-  │     ├─ Library/framework docs ─────────────────── ► Context7
-  │     ├─ GitHub repos/dependencies ──────────────── ► GitHub MCP (`search_repositories`, `get_file_contents`)
-  │     ├─ Debugging/troubleshooting issues ───────── ► `brave-search-skills:web-search` (or `brave-search-skills:bx`)
-  │     ├─ Latest news/releases ───────────────────── ► `brave-search-skills:news-search`
-  │     ├─ General web search ─────────────────────── ► `brave-search-skills:web-search`
-  │     └─ Read a specific known URL ──────────────── ► WebFetch / `web-fetch` agent
-  │
-  └─► GITHUB OPERATIONS ───────────────────────────── ► GitHub MCP (fallback: `gh` CLI)
-```
+| Need | Use |
+|---|---|
+| Find files, search text | `Glob`, `Grep` |
+| Read and edit files | `Read`, `Edit` |
+| Problems in a file, formatting, symbol rename, symbol lookup, run configurations | IDE MCP (below) |
+| Library and framework docs | Context7 |
+| Web search | `brave-search-skills:web-search` (`news-search` for news and releases). Built-in `WebSearch` only when Brave fails. |
+| Read a known URL | `WebFetch` |
+| Code and files in another GitHub repository | GitHub MCP: `search_code`, `get_file_contents`, `search_repositories` |
+| This repository's PRs, checks, Actions runs and logs, releases | `gh` CLI |
+
+### IDE MCP
+
+The servers are `idea`, `rider`, `rustrover`, and `pycharm`. Use the one that is connected and has the project open; the server name does not follow the project's language. A call with the wrong project path returns the list of open projects. When no IDE has the project open, use the fallback each rule gives and say so once.
+
+The call shape depends on the IDE:
+
+- **`mcp__<ide>__execute_tool`** (rustrover, idea): pass `projectPath`, and a `command` string of the form `<tool> --param value`. Array values are JSON in single quotes. Positional arguments and JSON objects fail.
+- **Direct tools** (rider: `mcp__rider__get_file_problems`): the schema shows the fields. Pass the project root in `rootFolder` or `projectPath`, whichever the schema names.
+
+| Command | Arguments |
+|---|---|
+| `get_file_problems` | `--filePath <file>` (one file per call) |
+| `reformat_file` | `--files '["a.rs","b.rs"]'` |
+| `rename_refactoring` | `--pathInProject <file> --symbolName <old> --newName <new>` |
+| `search_symbol` | `--q <name>` |
+| `get_symbol_info` | `--filePath <file> --line <n> --column <n>` |
+| `get_run_configurations` | none |
+
+Paths are absolute or relative to the project root. On `Missing required parameters`, retry once with the names the error gives.
 
 ---
 
@@ -61,13 +68,16 @@ Delegate when the work needs about 5 or more tool calls, or would pull whole fil
 | Work | `model` | `effort` |
 |---|---|---|
 | Fetch a known URL or doc and extract facts. Locate symbols, callers, files (`file:line` list). Run a build, tests, lint, or a script and report pass/fail with the failing lines. Scan logs. Check that a named small fix landed. Exact-spec mechanical edit in 1-2 files. | `haiku` | omit |
-| `Explore`: map code, trace a flow, gather interfaces for a plan. Implement a plan task that has a clear spec. Review one task. Tests, docs, wiki notes. Web research across several sources. Read screenshots against a checklist. VM or guest test runs. Commit, merge, release, and CI-watch steps that follow a skill's checklist. | `sonnet` | omit |
-| Multi-file task with integration risk. Concurrency, unsafe code, data migration. Merge conflicts that need understanding of both sides. Review of such a task. | `opus` | `high` |
+| `Explore`: map code, trace a flow, gather interfaces for a plan. Implement a plan task, multi-file tasks included. Fix review findings. Review a task with no integration risk. Tests, docs, wiki notes. Web research across several sources. Read screenshots against a checklist. VM or guest test runs. Commit, merge, release, and CI-watch steps that follow a skill's checklist. | `sonnet` | omit |
+| Review a multi-file task with integration risk. Implement only concurrency, unsafe code, or data migration. Merge conflicts that need understanding of both sides. | `opus` | `high` |
 | Design and planning, root-cause debugging, final whole-branch review, security review. | main thread, or `opus` | `xhigh` |
 
 - Escalate one tier when a subagent fails the same task twice or reports it is unsure. Do not loop on the cheaper tier.
+- Never pass `model: fable` to a subagent. Work that needs the session model stays in the main thread.
+- **`Credit balance is too low`** (`billing_error`, HTTP 400) from an agent or a model call means the **subscription usage limit ran out**. Requests go through CLIProxyAPI, which reports the limit with that message; no API credit is involved. Call it the usage limit, never billing or credit, and do not suggest a top-up.
 - The quality gate stays in the main thread. Require evidence in every report (the command and its decisive output line, `file:line`). Read the diff of delegated edits before building on them.
 - Brief: goal, files, what is already ruled out, the report format, a length cap. Ask for conclusions, never file dumps.
+- Explore, Plan, and `web-fetch` agents do not load this file. Write into the brief any rule from it that the work depends on. For web search, tell the agent to use the `brave-search-skills:web-search` skill, not `WebSearch`.
 
 ### Parallelize
 
@@ -90,16 +100,16 @@ Delegate when the work needs about 5 or more tool calls, or would pull whole fil
 
 ## After Every Edit
 
-After any code edit, lint and format the changed file before moving to the next task:
+Before reporting a task done, check every code file it changed:
 
-- **IDE MCP connected:** run `get_file_problems(filePath)` and fix all errors/warnings (except confirmed false positives), then `reformat_file(filePath)`.
-- **IDE MCP not connected:** run the project's configured linter and formatter and fix all errors/warnings (except confirmed false positives). If the project has neither configured, say so and continue.
+- **An IDE has the project open:** run `get_file_problems` on each changed file and fix all errors and warnings (except confirmed false positives). Then run `reformat_file` once with all the changed files.
+- **Otherwise:** run the project's configured linter and formatter and fix all errors and warnings (except confirmed false positives). If the project has neither configured, say so and continue. This also applies when the IDE answers that a file is not part of any project, which happens for files in a worktree.
 
 ---
 
 ## Symbol Rename
 
-Use IDE `rename_refactoring` for renaming symbols (variables, functions, classes, etc.). Never use blind find-replace.
+Use IDE `rename_refactoring` (arguments in the IDE MCP table) for renaming symbols (variables, functions, classes, etc.). Never use blind find-replace.
 
 If the IDE MCP is not connected: use the `LSP` tool's rename if available; otherwise `Grep` for every reference, edit each one, re-`Grep` to confirm none remain, and tell the user the IDE rename was unavailable.
 
@@ -127,7 +137,11 @@ When asked to add or modify IDE run configurations, ALWAYS call `get_run_configu
   Each row is another session that is working in this checkout right now. An idle session does not count: it waits for a prompt, or was opened and never used. If there is at least one row (2 or more sessions in total), call `EnterWorktree` before the change, without asking. Tell the user in one line which sessions you found and which worktree you entered.
 - Skip the check when the session is already in a worktree (`git rev-parse --git-dir` differs from `--git-common-dir`), or when the user says to work in the main checkout.
 - Stay in the checkout when the task acts on its current state: committing, pushing, or stashing its changes, or merging worktrees into it.
-- **NEVER** auto-delete or remove a git worktree. Do not run `git worktree remove` unless the user **explicitly** asks for it. Worktrees may contain in-progress work — always ask before removing.
+- **Removing a worktree:** a worktree may be removed without asking only when **both** hold:
+  - its branch is merged into the main branch: `git merge-base --is-ancestor <branch> origin/<main>` succeeds after a `git fetch`;
+  - no agent is working in it: the session list above has no row, idle or not, whose `cwd` is inside it, and no subagent of this session is running there.
+
+  Otherwise **NEVER** remove it, and do not run `git worktree remove`, unless the user **explicitly** asks for it. It may hold in-progress work. Never pass `--force`: when git refuses because of uncommitted or untracked files, leave the worktree and say so.
 
 ---
 
