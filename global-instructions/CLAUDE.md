@@ -61,18 +61,19 @@ Each main-thread call re-reads the whole conversation, so main-thread calls cost
 
 ### Delegate
 
-Delegate when the work needs about 5 or more tool calls, or would pull whole files, long logs, or images into the main context. Work inline when it takes 1-3 calls, or when the needed context is already loaded and the brief would be longer than the work.
+Delegate when the work needs about 5 or more tool calls, or would pull whole files, long logs, or images into the main context. Keep one dependent chain of steps in one agent. Work inline when it takes 1-3 calls, or when the needed context is already loaded and the brief would be longer than the work.
 
 **Pass `model` on every Agent call.** An omitted model inherits an expensive one.
 
 | Work | `model` | `effort` |
 |---|---|---|
-| Fetch a known URL or doc and extract facts. Locate symbols, callers, files (`file:line` list). Run a build, tests, lint, or a script and report pass/fail with the failing lines. Scan logs. Check that a named small fix landed. Exact-spec mechanical edit in 1-2 files. | `haiku` | omit |
-| `Explore`: map code, trace a flow, gather interfaces for a plan. Implement a plan task, multi-file tasks included. Fix review findings. Review a task with no integration risk. Tests, docs, wiki notes. Web research across several sources. Read screenshots against a checklist. VM or guest test runs. Commit, merge, release, and CI-watch steps that follow a skill's checklist. | `sonnet` | omit |
-| Review a multi-file task with integration risk. Implement only concurrency, unsafe code, or data migration. Merge conflicts that need understanding of both sides. | `opus` | `high` |
-| Design and planning, root-cause debugging, final whole-branch review, security review. | main thread, or `opus` | `xhigh` |
+| Fetch a known URL or doc and extract facts. Locate symbols, callers, files (`file:line` list). Run a build, tests, lint, or a script and report pass/fail with the failing lines. Scan logs. Check that a named small fix landed. Summarize or classify text. Exact-spec mechanical edits, also the same small change across many files. | `haiku` | omit |
+| `Explore`: map code, trace a flow, gather interfaces for a plan. Implement a plan task, multi-file tasks included. Fix review findings. Review a task with no integration risk. Tests, docs, wiki notes. Web research across several sources. Read screenshots against a checklist. VM or guest test runs. Commit, merge, release, and CI-watch steps that follow a skill's checklist. | `sonnet` | omit; `high` for a long task |
+| Review a multi-file task with integration risk. Implement only work that is not well-scoped: a refactor across modules, concurrency, unsafe code, data migration. Merge conflicts that need understanding of both sides. | `opus` | `high` |
+| Design and planning, root-cause debugging, final whole-branch review, security review. | main thread, or `opus` | `high` |
 
-- Escalate one tier when a subagent fails the same task twice or reports it is unsure. Do not loop on the cheaper tier.
+- When a subagent fails the same task twice or reports it is unsure, raise its effort one level (up to `high`) and retry once; if that fails, go up one tier. Do not loop.
+- Keep a Haiku task narrow, under 100K tokens of context, and require the output of a real check: it can report a change as done without running one.
 - Never pass `model: fable` to a subagent. Work that needs the session model stays in the main thread.
 - **`Credit balance is too low`** (`billing_error`, HTTP 400) from an agent or a model call means the **subscription usage limit ran out**. Requests go through CLIProxyAPI, which reports the limit with that message; no API credit is involved. Call it the usage limit, never billing or credit, and do not suggest a top-up.
 - The quality gate stays in the main thread. Require evidence in every report (the command and its decisive output line, `file:line`). Read the diff of delegated edits before building on them.
