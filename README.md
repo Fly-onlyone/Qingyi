@@ -28,6 +28,8 @@
   - `sleep` — Sleep or hibernate the computer when the work is over, with a notice and a wait first, and a watchdog that acts when the session stops at a usage limit
   - `ship-release` — Land every worktree, bump the version, test the package (in a clean Windows guest when the project has one), publish and check the release, update the docs, and optionally shut down, sleep or hibernate at the end
   - `temp-style-editor` — Throwaway in-app controls to choose a style by eye, auto-saved so a restart keeps the tuning, then bake it in and remove every trace
+  - `tool-review` — Measure from the local session transcripts how Claude Code picks and calls its tools (ToolSearch, MCP servers, IDE commands, web search, GitHub, subagent briefs), check the tool rules in the global `CLAUDE.md` against those numbers and the live tools, compare before and after the last rule change, and propose rule edits
+  - `usage-review` — Measure Claude Code usage from the local session transcripts (model mix, main-thread context, delegation, parallel subagents, usage-limit messages), compare before and after the last rule change, and propose edits to the usage rules in the global `CLAUDE.md`; a first run takes a baseline and offers starter rules
 
 ## Requirements
 
@@ -50,6 +52,8 @@ Install only what the skills you use need.
 | `sentry-deploy`                           | Sentry MCP server; Context7 MCP (SDK docs lookup)                                                    |
 | `remove-deadcode`                         | Optional per language: `vulture` (Python), `knip` (TypeScript/JS)                                    |
 | `temp-style-editor`                       | None; uses the project's own UI stack                                                                |
+| `tool-review`                             | Python 3.11 or newer (no packages); reads `~/.claude/projects` and the server names in `~/.claude.json`, and keeps its history in `~/.qingyi/tool-review` |
+| `usage-review`                            | Python 3.11 or newer (no packages); reads `~/.claude/projects` and keeps its history in `~/.qingyi/usage-review` |
 | `watch-merge-worktree`                    | Git; PowerShell 7 (`pwsh`) and bash for its scripts (Git Bash on Windows)                            |
 | `ship-release`                            | Git; GitHub CLI (`gh`); PowerShell 7 (`pwsh`); the `watch-merge-worktree` scripts' needs; for a guest test, the `clean-vm-test` needs; for the power action, the `sleep` or `shutdown` needs |
 | `sleep`, `shutdown`                       | Windows; PowerShell 7 (`pwsh`)                                                                       |
