@@ -63,6 +63,26 @@ The labels are the ones the report prints.
 - `limit_messages`: the wording of the limit messages. A "N-hour limit" is the short rolling
   window; a limit named after a model is that model's own weekly limit.
 
+## Release Check Block
+
+The report ends with a block of four lines. It does not depend on the periods. It is printed
+also when there is one period only. `--json` carries the same facts under `release_check`.
+
+- `last check`: the date of the newest recorded release check and how long ago it was, or `never`.
+  "Newest" means the greatest recorded time, not the last line of the history file.
+- `models in scan`: every model ID seen on a call in the scanned window. It covers main sessions,
+  subagents and automated sessions. IDs are shown as the transcripts hold them.
+- `not known`: IDs seen on calls made after the last check that the check did not list. `none`
+  when there are no such IDs, and `-` when there is no check.
+- `due`: `yes` or `no`, with the reason after `yes`. The first reason that applies wins:
+  - `no check recorded`: there is no release check in the history.
+  - `model not known at the last check: <ids>`: a model appeared that the last check did not know.
+  - `last check <N> days ago`: the last check is 30 days old or older. The limit is
+    `RELEASE_CHECK_DAYS` in `usage_report.py`.
+
+Record a check with `--record-release-check NOTE`. The record keeps the IDs of the scan, plus any
+IDs passed with `--models "id1,id2"`. A release check is not a rule change. `--cut auto` ignores it.
+
 ## Cautions
 
 - **Workload.** Two periods never hold the same work. A fall in `units per day (M)` with a fall
@@ -78,6 +98,10 @@ The labels are the ones the report prints.
 - **Carryover.** Sessions that started before the change loaded the old rules. The report shows
   their later calls on a "carryover" line, outside "after"; they are not evidence about the new
   rules.
+- **Release check.** The block knows only the models that appear in the local transcripts. A model
+  that was released and never used here stays invisible. This is why the 30-day rule exists. A
+  release check also reports what Anthropic claims, not what holds for this user's work. Test a
+  claim against the report rows before a rule follows it.
 
 ## From Finding to Change
 
@@ -93,4 +117,5 @@ The last column names the part of `rules-template.md` that answers the finding o
 | Launches mostly alone in their message | Strengthen the wave rule; name the skills that run tasks one at a time | Parallelize |
 | Many image reads, repeat reads or whole-file reads | Name the habit in the main-thread rules | Main-thread context |
 | Sessions far above 400k context | Suggest `/compact` at task boundaries; offer a lower auto-compact window as a setting | Main-thread context: the last line |
+| The release check finds a new or retired model, a price change that reorders the tiers, or changed guidance | Edit the affected rows of the model table in the rules | The model table |
 | A rule is followed and nothing moved | Remove the rule | - |

@@ -16,8 +16,13 @@ Sessions that a tool started (entrypoint "sdk..." and at most one prompt: an SDK
 headless run, such as a memory plugin's observer) count by their units only. The session, context and behaviour rows
 describe the sessions a person drives.
 
-History lives in ~/.qingyi/usage-review/history.jsonl: one line per recorded rule change and per
-recorded review. On a first run there is none, and --cut auto reports one period.
+History lives in ~/.qingyi/usage-review/history.jsonl: one line per recorded rule change, per
+recorded review and per recorded release check. A release check never counts as a change: --cut auto
+ignores it. On a first run there is no history, and --cut auto reports one period.
+
+The report ends with a "release check" block: the last recorded check, the model IDs seen on calls
+in the scanned window, the IDs that appeared after that check and were not known then, and whether a
+new check is due (no check yet, an unknown model, or RELEASE_CHECK_DAYS days since the last one).
 
 Needs Python 3.11 or newer; no packages.
 
@@ -27,6 +32,7 @@ Usage:
   usage_report.py --days 14                   one period: the last 14 days
   usage_report.py --record-change "note" [--at WHEN]
   usage_report.py --cut auto --quiet --record-review "note"
+  usage_report.py --days 7 --quiet --record-release-check "note" [--models "id1,id2"] [--at WHEN]
   usage_report.py --history
 Options: --from WHEN, --days N (default 30), --match GLOB (project folder name, repeatable),
          --projects DIR, --json, --quiet (no report, for recording)
@@ -44,6 +50,7 @@ from pathlib import Path
 
 HOME = Path.home() / ".qingyi" / "usage-review"
 HISTORY = HOME / "history.jsonl"
+RELEASE_CHECK_DAYS = 30
 
 W_INPUT, W_WRITE_5M, W_WRITE_1H, W_READ, W_OUTPUT = 1.0, 1.25, 2.0, 0.1, 5.0
 TOP_TIER = {"fable", "mythos", "opus"}
@@ -260,6 +267,18 @@ class Report:
         self.start = start
         self.cut = cut
         self.stats = collections.defaultdict(Stats)
+        self.models = {}
+
+    def see_models(self, calls):
+        """Remember each model ID of the calls in the window, with the time of its latest call."""
+        for call in calls:
+            model, moment = call["model"], call["ts"]
+            if model in ("?", "<synthetic>") or not moment[:19]:
+                continue
+            if self.start and moment[:19] < self.start:
+                continue
+            if moment > self.models.get(model, ""):
+                self.models[model] = moment
 
     def period(self, stamp, session_start):
         moment = stamp[:19]
@@ -297,6 +316,7 @@ class Report:
 
     def add_main(self, transcript):
         calls = transcript["calls"]
+        self.see_models(calls)
         session_start = calls[0]["ts"]
         if transcript["automated"]:
             self.add_automated(calls, session_start)
@@ -369,6 +389,7 @@ class Report:
 
     def add_agent(self, transcript, agent_type, parent_start):
         calls = transcript["calls"]
+        self.see_models(calls)
         first = calls[0]["ts"]
         name = self.period(first, parent_start or first)
         self.add_limits(transcript, parent_start or first)
@@ -572,7 +593,57 @@ def details(stats):
     }
 
 
-def print_text(report, names):
+def release_check(report, history):
+    """Compare the model IDs of the scan with the last recorded release check."""
+    seen = report.models
+    result = {
+        "last_check": None,
+        "days_since": None,
+        "models_seen": sorted(seen),
+        "unknown_models": [],
+        "due": True,
+        "reason": "no check recorded",
+    }
+    checks = [e for e in history if e.get("kind") == "release-check" and e.get("time")]
+    if not checks:
+        return result
+    last = max(checks, key=lambda e: e["time"][:19])
+    at = last["time"][:19]
+    known = set(last.get("models") or [])
+    unknown = sorted(m for m, stamp in seen.items() if stamp[:19] > at and m not in known)
+    days = (dt.datetime.fromisoformat(now_utc()) - dt.datetime.fromisoformat(at)).days
+    reason = ""
+    if unknown:
+        reason = "model not known at the last check: " + ", ".join(unknown)
+    elif days >= RELEASE_CHECK_DAYS:
+        reason = f"last check {days} days ago"
+    result.update(
+        last_check=last["time"], days_since=days, unknown_models=unknown, due=bool(reason), reason=reason
+    )
+    return result
+
+
+def print_release_check(check):
+    last = "never"
+    if check["last_check"]:
+        days = check["days_since"]
+        last = f"{check['last_check'][:10]} ({days} day{'' if days == 1 else 's'} ago)"
+    if not check["last_check"]:
+        unknown = "-"
+    else:
+        unknown = ", ".join(check["unknown_models"]) or "none"
+    rows = (
+        ("last check", last),
+        ("models in scan", ", ".join(check["models_seen"]) or "none"),
+        ("not known", unknown),
+        ("due", f"yes: {check['reason']}" if check["due"] else "no"),
+    )
+    print("\nrelease check")
+    for label, value in rows:
+        print(f"  {label:17}{value}")
+
+
+def print_text(report, names, check):
     lines = {name: headline(report.stats[name]) for name in names}
     print(f"{'':36}" + "".join(f"{name:>12}" for name in names) + ("      change" if len(names) == 2 else ""))
     for label, key, fmt in ROWS:
@@ -590,6 +661,7 @@ def print_text(report, names):
         print(f"\n--- {name} ---")
         for title, value in details(report.stats[name]).items():
             print(f"{title}: {json.dumps(value)}")
+    print_release_check(check)
 
 
 def main():
@@ -604,7 +676,9 @@ def main():
     parser.add_argument("--history", action="store_true", help="print the recorded history")
     parser.add_argument("--record-change", metavar="NOTE")
     parser.add_argument("--record-review", metavar="NOTE")
-    parser.add_argument("--at", help="time of the recorded change (default: now)")
+    parser.add_argument("--record-release-check", metavar="NOTE")
+    parser.add_argument("--models", help="comma-separated model IDs known at a release check")
+    parser.add_argument("--at", help="time of the recorded change or release check (default: now)")
     args = parser.parse_args()
 
     history = load_history()
@@ -617,6 +691,8 @@ def main():
                     f" | units/day {numbers['units_per_day']:.1f}M, top-tier "
                     f"{numbers['top_tier_units_per_day']:.1f}M, main {numbers['main_share']:.0f}%"
                 )
+            if entry.get("kind") == "release-check":
+                extra = " | models: " + (", ".join(entry.get("models") or []) or "none")
             print(f"{entry['time']} {entry['kind']:6} {entry.get('note', '')}{extra}")
         if not history:
             print(f"no history yet ({HISTORY})")
@@ -650,6 +726,7 @@ def main():
         return 2
     report = scan(projects, args.match or ["*"], start, cut)
     names = ["before", "after"] if cut else ["all"]
+    check = release_check(report, history)
     metrics = {name: headline(report.stats[name]) for name in names}
     if args.quiet:
         pass
@@ -659,10 +736,11 @@ def main():
             "cut": cut + "Z" if cut else None,
             "metrics": metrics,
             "details": {name: details(report.stats[name]) for name in names},
+            "release_check": check,
         }, indent=1))
     else:
         print(f"from {start}Z" + (f"  cut {cut}Z" if cut else "") + "  (times in UTC)\n")
-        print_text(report, names)
+        print_text(report, names, check)
     if args.record_review:
         append_history({
             "time": now_utc() + "Z",
@@ -673,6 +751,19 @@ def main():
             "metrics": metrics,
         })
         print("recorded review")
+    if args.record_release_check:
+        given = {m.strip() for m in (args.models or "").split(",") if m.strip()}
+        moment = to_utc(args.at) if args.at else now_utc()
+        models = sorted(set(report.models) | given)
+        append_history({
+            "time": moment + "Z",
+            "kind": "release-check",
+            "note": args.record_release_check,
+            "from": start + "Z",
+            "cut": cut + "Z" if cut else None,
+            "models": models,
+        })
+        print(f"recorded release check at {moment}Z with {len(models)} models")
     return 0
 
 

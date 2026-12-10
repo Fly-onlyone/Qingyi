@@ -7,14 +7,17 @@ description: >-
   transcripts for usage". Measures Claude Code usage from the local session transcripts, compares
   the time before and after the last change to the usage rules in the global CLAUDE.md, and
   proposes rule edits that it applies only after the user approves the diff. A first run takes a
-  baseline and offers starter rules. Needs Python 3.11 or newer.
+  baseline and offers starter rules. When a new model shows up or the last check is a month old,
+  it also compares the model table in the rules with Anthropic's current model pages. Needs
+  Python 3.11 or newer.
 ---
 
 # Usage Review
 
 Measure how the usage limit is spent, judge whether the last rule change helped, and improve the
 usage rules in the user's global `CLAUDE.md` when the numbers support it. Every number comes from
-the transcripts on this machine. Nothing is sent anywhere.
+the transcripts on this machine, and nothing from them is sent anywhere. The only network use is
+the release check in Step 4, which reads public Anthropic pages.
 
 The script lives in this skill's base directory (shown when the skill loads), called `<skill>`
 below:
@@ -26,6 +29,7 @@ python <skill>/scripts/usage_report.py --cut auto
 python <skill>/scripts/usage_report.py --cut 2026-12-03 [--from 2026-11-07]
 python <skill>/scripts/usage_report.py --record-change "<what changed>" [--at <when>]
 python <skill>/scripts/usage_report.py <same period flags> --quiet --record-review "<verdict>"
+python <skill>/scripts/usage_report.py --days 30 --quiet --record-release-check "<what it found>" --models "<id,id>"
 ```
 
 - Use `python3` where `python` is missing, or `uv run --python 3.11 <script>`.
@@ -33,7 +37,7 @@ python <skill>/scripts/usage_report.py <same period flags> --quiet --record-revi
 - `--match "<glob>"` limits the scan to the project folders under `~/.claude/projects` whose name
   matches (repeatable). `--projects <dir>` reads another transcript folder. `--json` prints the
   same numbers as JSON.
-- The running session is left out. The report is about 55 lines: read all of it.
+- The running session is left out. The report is about 60 lines: read all of it.
 
 Never open a transcript with `Read`: one file can hold hundreds of megabytes. For a question the
 report does not answer, write a throwaway script in the scratchpad that reuses `read_transcript`
@@ -41,8 +45,8 @@ from `usage_report.py`, and print totals only.
 
 ## Step 1: Decide Which Run This Is
 
-1. Run `--history`. Only `change` lines count below; a history that holds only reviews counts as
-   no recorded change.
+1. Run `--history`. Only `change` lines count below; a history that holds only reviews or
+   release checks counts as no recorded change.
 2. Find the rules file: `~/.claude/CLAUDE.md`. Resolve it when it is a symlink
    (`(Get-Item "$HOME/.claude/CLAUDE.md").Target` in PowerShell, `readlink -f` elsewhere) and work
    on the target from here on.
@@ -72,10 +76,11 @@ When the user names a date ("since last Monday"), pass it as `--cut` and continu
    - **No usage rules.** Read `references/rules-template.md`. Keep the parts that the baseline
      supports (the last column of "From Finding to Change" in `references/metrics.md` names
      them). Use the model families that the report's `main_units_m_by_model` and
-     `subagent_units_m_by_model` list. Show the whole text, to be added at the end of the rules
-     file unless the user names another place. When the file does not exist, creating it is part
-     of the same diff. Wait for approval, apply it as in Step 4 items 4 and 6, and tell the user
-     to rerun the skill after about a week of normal work.
+     `subagent_units_m_by_model` list. Run Step 4 first, and fit the model table to what it
+     finds. Show the whole text, to be added at the end of the rules file unless the user names
+     another place. When the file does not exist, creating it is part of the same diff. Wait for
+     approval, apply it as in Step 5 items 4 and 6, and tell the user to rerun the skill after
+     about a week of normal work.
    - **Existing rules.** Do not replace them. Find out when they were last changed: ask the
      user, or read the file's git history when it has one. Record that with
      `--record-change "existing usage rules" --at <date>`, then continue at Step 2B. With no
@@ -104,10 +109,45 @@ table of the rows that moved or that matter. Then:
 
 Do not claim a saving that the report does not show.
 
-## Step 4: Recommend, Show, Wait, Apply
+## Step 4: Check Model Releases, Only When Due
+
+The report ends with a `release check` block. When its `due` line says `no`, skip this step.
+
+`due` says `yes` for one of three reasons: no check is recorded, the transcripts hold a model
+that the last check did not know, or the last check is 30 or more days old. The model table in
+the rules follows Anthropic's prices and guidance, and a release can change both.
+
+1. Dispatch one subagent, on the model that the rules name for fetching a doc, or on the
+   cheapest one when there are no rules. It reads public pages and sends nothing about the user:
+   - `https://platform.claude.com/docs/en/about-claude/models/overview.md`: the current models,
+     their IDs and prices.
+   - `https://code.claude.com/docs/en/model-config.md`: the aliases and effort levels in Claude
+     Code.
+   - Anthropic's release post for each model on the block's `not known` line, found by web
+     search.
+
+   Ask for, per current model: the ID and alias, the price per million tokens in and out, the
+   work that Anthropic recommends it for, the effort that it recommends, and any model it
+   retires. At most 40 lines, with the URL of each fact.
+2. Compare the result with the model table in the rules file. Look for a model that is new or
+   retired, a price change that reorders the tiers, guidance that moves a kind of work to
+   another tier, and a changed effort recommendation.
+3. A difference becomes one of the changes of Step 5 and passes the same diff and approval. Say
+   that it rests on Anthropic's claims, and that only the next review shows whether it holds for
+   this user's work.
+4. Record the check, also when it found nothing to change:
+
+   ```
+   python <skill>/scripts/usage_report.py --days 30 --quiet --record-release-check "<what it found>" --models "<current model IDs, comma-separated>"
+   ```
+
+When the pages cannot be reached, say so, record nothing, and go on to Step 5.
+
+## Step 5: Recommend, Show, Wait, Apply
 
 1. Recommend at most three changes, largest cost first, and say plainly when nothing should
-   change. One change per review is best: the next review can then tell what it did.
+   change. A difference from Step 4 counts as one of the three. One change per review is best:
+   the next review can then tell what it did.
 2. State what each change may cost in quality. Moving work to a cheaper model is a trade.
 3. Show the exact diff of the rules file. Wait for the user to approve it. An approval covers
    that diff only.
@@ -133,6 +173,8 @@ Do not claim a saving that the report does not show.
   stay on the strongest model unless the user decides otherwise.
 - Show totals and the wording of limit messages. Never show prompts, code or other transcript
   text.
+- The release check reads public pages only. Never put the user's name, a project name, a path
+  or a number from the report into a search or a fetch.
 - A rule that the numbers do not support comes out. Rules cost context in every session.
 
 ## Additional Resources
@@ -140,5 +182,5 @@ Do not claim a saving that the report does not show.
 - **`references/metrics.md`**: what each row of the report means, which way is better, the
   cautions, and the rule or setting that answers each finding.
 - **`references/rules-template.md`**: starter usage rules for a first run.
-- **`scripts/usage_report.py`**: the report, the history, and `read_transcript` for one-off
-  questions.
+- **`scripts/usage_report.py`**: the report, the history, the release check state, and
+  `read_transcript` for one-off questions.
