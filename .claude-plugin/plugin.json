@@ -1,6 +1,6 @@
 {
   "name": "qingyi",
-  "version": "6.1.0",
+  "version": "6.2.0",
   "description": "Enhanced /qingyi:project-init command, reusable skills (clean-vm-test, commit, commit-push, Sentry, merge-worktree, merge-worktree-no-commit, fetch-notion-tasks, remove-deadcode, rewrite-history, secure-browsing, setup-permission, ship-release, shutdown, sleep, temp-style-editor, tool-review, usage-review, watch-merge-worktree).",
   "author": {
     "name": "Fly"
