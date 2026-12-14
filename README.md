@@ -26,6 +26,7 @@
   - `setup-permission` — Generate Claude Code permission rules
   - `shutdown` — Shut down the computer when the work is over, only once the other sessions are idle, with a Windows countdown first, and a watchdog that acts when the session stops at a usage limit
   - `sleep` — Sleep or hibernate the computer when the work is over, with a notice and a wait first, and a watchdog that acts when the session stops at a usage limit
+  - `ship-pr` — Take finished work to a pull request a maintainer can merge: cut it into reviewable parts, review, validate and prove each branch on its own, publish with an honest description, then follow review bots, maintainer replies, CI and stale warnings until it is merged or closed
   - `ship-release` — Land every worktree, bump the version, test the package (in a clean Windows guest when the project has one), publish and check the release, update the docs, and optionally shut down, sleep or hibernate at the end
   - `temp-style-editor` — Throwaway in-app controls to choose a style by eye, auto-saved so a restart keeps the tuning, then bake it in and remove every trace
   - `tool-review` — Measure from the local session transcripts how Claude Code picks and calls its tools (ToolSearch, MCP servers, IDE commands, web search, GitHub, subagent briefs), check the tool rules in the global `CLAUDE.md` against those numbers and the live tools, compare before and after the last rule change, and propose rule edits
@@ -55,6 +56,7 @@ Install only what the skills you use need.
 | `tool-review`                             | Python 3.11 or newer (no packages); reads `~/.claude/projects` and the server names in `~/.claude.json`, and keeps its history in `~/.qingyi/tool-review` |
 | `usage-review`                            | Python 3.11 or newer (no packages); reads `~/.claude/projects` and keeps its history in `~/.qingyi/usage-review`; web access only for the model release check |
 | `watch-merge-worktree`                    | Git; PowerShell 7 (`pwsh`) and bash for its scripts (Git Bash on Windows)                            |
+| `ship-pr`                                 | Git; GitHub CLI (`gh`), logged in; PowerShell 7 (`pwsh`) for its status script; for proof in a guest, the `clean-vm-test` needs |
 | `ship-release`                            | Git; GitHub CLI (`gh`); PowerShell 7 (`pwsh`); the `watch-merge-worktree` scripts' needs; for a guest test, the `clean-vm-test` needs; for the power action, the `sleep` or `shutdown` needs |
 | `sleep`, `shutdown`                       | Windows; PowerShell 7 (`pwsh`)                                                                       |
 | `clean-vm-test`                           | Windows host with Hyper-V; account in "Hyper-V Administrators"; Windows ADK (`oscdimg`); optional `ffmpeg` |
