@@ -2,7 +2,7 @@
 
 > Claude Code plugin for project initialization and reusable skills.
 
-![version](https://img.shields.io/badge/version-6.5.0-blue)
+![version](https://img.shields.io/badge/version-6.6.0-blue)
 ![license](https://img.shields.io/badge/license-GPL--3.0-green)
 
 ## Features
@@ -31,6 +31,8 @@
   - `temp-style-editor` — Throwaway in-app controls to choose a style by eye, auto-saved so a restart keeps the tuning, then bake it in and remove every trace
   - `tool-review` — Measure from the local session transcripts how Claude Code picks and calls its tools (ToolSearch, MCP servers, IDE commands, web search, GitHub, subagent briefs), check the tool rules in the global `CLAUDE.md` against those numbers and the live tools, compare before and after the last rule change, and propose rule edits
   - `usage-review` — Measure Claude Code usage from the local session transcripts (model mix, main-thread context, delegation, parallel subagents, usage-limit messages), compare before and after the last rule change, and propose edits to the usage rules in the global `CLAUDE.md`; a first run takes a baseline and offers starter rules, and when a new model shows up or the last check is a month old, it compares the model table in the rules with Anthropic's current model pages
+- **Hook** (active whenever the plugin is enabled):
+  - `no-claude-attribution` — Refuses a commit, tag, merge or pull request (Bash, PowerShell or a GitHub MCP tool) whose text or `-F` message file carries Claude's co-author trailer or a "Generated with Claude Code" line, in subagents too. The `attribution` setting only stops Claude Code from adding these lines itself; a model can still write them from habit or into a subagent's brief
 
 ## Requirements
 
@@ -61,6 +63,7 @@ Install only what the skills you use need.
 | `sleep`, `shutdown`                       | Windows; PowerShell 7 (`pwsh`)                                                                       |
 | `clean-vm-test`                           | Windows host with Hyper-V; account in "Hyper-V Administrators"; Windows ADK (`oscdimg`); optional `ffmpeg` |
 | `commit`, `commit-push`, `merge-worktree`, `merge-worktree-no-commit`, `setup-permission` | Git only                                                     |
+| `no-claude-attribution` hook              | Node.js (`node` on the PATH); without it the hook fails open and every commit goes through          |
 
 ## Installation
 

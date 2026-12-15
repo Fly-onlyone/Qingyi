@@ -78,6 +78,7 @@ Delegate when the work needs about 5 or more tool calls, or would pull whole fil
 - **`Credit balance is too low`** (`billing_error`, HTTP 400) from an agent or a model call means the **subscription usage limit ran out**. Requests go through CLIProxyAPI, which reports the limit with that message; no API credit is involved. Call it the usage limit, never billing or credit, and do not suggest a top-up.
 - The quality gate stays in the main thread. Require evidence in every report (the command and its decisive output line, `file:line`). Read the diff of delegated edits before building on them.
 - Brief: goal, files, what is already ruled out, the report format, a length cap. Ask for conclusions, never file dumps.
+- Never write a Claude co-author trailer or a "Generated with Claude Code" line into a commit, tag, pull request or brief: attribution is off on purpose (a 2026-12-10 brief asked for one and put Claude among the contributors of three repos). qingyi's `no-claude-attribution` hook refuses such commits.
 - Explore, Plan, and `web-fetch` agents do not load this file. Write into the brief any rule from it that the work depends on. For web search, tell the agent to use the `brave-search-skills:web-search` skill, not `WebSearch`.
 
 ### Parallelize

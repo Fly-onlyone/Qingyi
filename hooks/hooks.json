@@ -1,0 +1,17 @@
+{
+  "description": "Refuse commits, tags, merges and pull requests whose text carries Claude's co-author trailer or a 'Generated with Claude Code' line.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell|mcp__.*github.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/no-claude-attribution.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

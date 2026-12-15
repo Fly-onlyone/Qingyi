@@ -66,6 +66,8 @@ When adding an option, declare it in `plugin.json`, reference it in the skill, a
   (features list and the Per-Skill Dependencies table).
 - `global-instructions/CLAUDE.md` is the target of the `~/.claude/CLAUDE.md` symlink, so an edit there applies to every
   session on this machine at once.
+- `hooks/hooks.json` holds the plugin's hooks; their scripts run with Node. Test one by piping a sample PreToolUse
+  input (`{"tool_name":…,"tool_input":…,"cwd":…}`) into it, and live with `claude -p --plugin-dir <Qingyi>`.
 - A skill for maintaining this repository lives in `.claude/skills/`, which the plugin does not ship, and stays out of
   the plugin's skill lists. Run `release-review` after releases made with `ship-release` to see what they let through,
   before changing `ship-release` or `clean-vm-test`. Run `power-review` to see how `sleep` and `shutdown` behaved in
