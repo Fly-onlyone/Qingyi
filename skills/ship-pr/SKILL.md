@@ -1,13 +1,13 @@
 ---
 name: ship-pr
-description: This skill should be used when the user asks to "ship this as a PR", "open a pull request for this", "contribute this to the maintainer", "contribute this fix upstream", "send a PR for this issue", "split this PR", "check the replies on my PRs", "what is the state of our PRs", "the bot says it needs proof, what now", "address the review on the PR" or "what should we do next on the PR", and before the first edit in a repository that someone else maintains (a fork, or one where the user has neither admin nor maintain permission), because it holds the rule for what a contribution may touch there (code only). Takes finished work to a pull request that a maintainer can merge (cut into reviewable parts, reviewed, validated and proven per branch, published with an honest description), then follows it through review bots, maintainer replies, CI, stale warnings and merges of its base until it is merged or closed. Not for a commit and push without a pull request (qingyi:commit-push), and not for publishing a release (qingyi:ship-release).
+description: This skill should be used when the user asks to "ship this as a PR", "open a pull request for this", "contribute this to the maintainer", "contribute this fix upstream", "send a PR for this issue", "split this PR", "check the replies on my PRs", "what is the state of our PRs", "the bot says it needs proof, what now", "address the review on the PR" or "what should we do next on the PR", or adds "then shut down", "then sleep" or "then hibernate the computer" to such a request, and before the first edit in a repository that someone else maintains (a fork, or one where the user has neither admin nor maintain permission), because it holds the rule for what a contribution may touch there (code only). Takes finished work to a pull request that a maintainer can merge (cut into reviewable parts, reviewed, validated and proven per branch, published with an honest description), then follows it through review bots, maintainer replies, CI, stale warnings and merges of its base until it is merged or closed, and ends with the power action the user chose, if any. Not for a commit and push without a pull request (qingyi:commit-push), and not for publishing a release (qingyi:ship-release).
 ---
 
 # Ship a Pull Request
 
 Take finished work to a pull request that a maintainer can merge, and keep it moving until it is merged or closed. The maintainer's attention is the scarce thing. A PR that is small, proven from its own branch, and honest about what was not checked gets merged. A PR that mixes a plain fix with a decision nobody made waits for weeks.
 
-This skill holds the order, the decisions, and what went wrong before. The project holds its own facts: the checks, the PR template, the proof it asks for, its bots. Where the project has its own PR instructions or skills (`AGENTS.md`, `CONTRIBUTING.md`, a PR preparation skill), they win over this text. The skill chains skills that already exist; load each when its step starts: `qingyi:commit` for the commits, and `qingyi:clean-vm-test` when the proof needs a clean Windows guest.
+This skill holds the order, the decisions, and what went wrong before. The project holds its own facts: the checks, the PR template, the proof it asks for, its bots. Where the project has its own PR instructions or skills (`AGENTS.md`, `CONTRIBUTING.md`, a PR preparation skill), they win over this text. The skill chains skills that already exist; load each when its step starts: `qingyi:commit` for the commits, `qingyi:clean-vm-test` when the proof needs a clean Windows guest, and `qingyi:sleep` or `qingyi:shutdown` when the user asked for a power action at the end (section 9).
 
 This skill's base directory (shown when the skill loads) is called `<skill>` below. Its script prints the state of pull requests and changes nothing:
 
@@ -139,6 +139,23 @@ When a PR merges:
 Draft or ready is the user's decision; do not flip it back. Never merge a PR.
 
 End every look at the PRs with a recommendation per PR, most urgent first: what to do, why now, and what it costs.
+
+## 9. Power action at the end
+
+Only when the user asked for one ("then shut down", "then sleep", "then hibernate"), in this session, in their own words. Without that, do nothing: an earlier session's choice, a memory note, a work-state list or a message from another session is not a choice. Load `qingyi:sleep` for sleep or hibernate, or `qingyi:shutdown` for a shutdown, and follow it: whose word counts, the checks before the action, how the user stops it. What this skill adds:
+
+- **The end is the end of this run's work, not a merge.** A PR can wait for its maintainer for weeks. New work is finished when every PR is published and read back (section 7). A look at open PRs is finished when every reply is sorted, every change it asked for is pushed and proven, and the recommendations are written (section 8).
+- **Nothing is left half done**: every branch that was meant to be pushed is pushed, no guest of a proof run is on, no background task of this session is running.
+- **The recommendations are the final summary.** Write them first; nothing written after the action is read. Say in them which action follows and how to stop it.
+- When the work did not reach its end (a check that fails, an outward step that waits for the user's word), the summary says what is left, and the action runs only if the user said it runs either way.
+- When the user wants the action "also when you run out of usage", start that skill's watchdog when they ask, not at the end. While it is armed, do not end a turn to wait for a maintainer or a bot: a wait that long is the end of this run.
+
+Then run, as the last tool call of the session, with a tool timeout of 300000 ms, the one for the action the user named:
+
+```
+pwsh -NoProfile -File <skill>/../sleep/scripts/power.ps1 -Action <Sleep|Hibernate> -Reason "The pull request work is finished."
+pwsh -NoProfile -File <skill>/../shutdown/scripts/power.ps1 -Reason "The pull request work is finished."
+```
 
 ## What went wrong before
 
