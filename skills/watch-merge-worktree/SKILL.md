@@ -6,7 +6,9 @@ description: >-
   after all done, /qingyi:merge-worktree", "merge the worktrees when every agent is done",
   "babysit the worktree sessions" or "land everything once the sessions finish". Watches the other
   Claude Code sessions working in the repository's worktrees without interrupting them, tells the
-  user when one is blocked on them, and runs qingyi:merge-worktree once every session is done.
+  user when one is blocked on them, and runs qingyi:merge-worktree once every session is done. Also
+  when the user adds "then shut down", "then sleep" or "then hibernate" to such a request: the power
+  action runs after the merge and the report.
 ---
 
 # Watch Sessions, Then Merge Worktrees
@@ -154,6 +156,36 @@ Report per session:
 - what landed on the main branch, and what the session had already merged itself;
 - what remains: checks the session skipped, gaps it reported, and items left for the user;
 - whether anything was pushed. Without a push, the merge is local only.
+
+## Step 9: Power Action, When the User Asked for One
+
+Only when the user asked for one in this session, in their own words: "then shut down", "then
+sleep", or the word typed after the command (`/qingyi:watch-merge-worktree shutdown`). Without
+that, do nothing. Load `qingyi:sleep` for sleep or hibernate, or `qingyi:shutdown` for a shutdown,
+and follow it: whose word counts, the checks before the action, how the user stops it. What a
+watch adds:
+
+- **The action is the last step, after the report of Step 8.** Nothing written after it is read.
+  Say in the report which action follows and how to stop it.
+- **Every session is done and the merge has happened.** When a session is still blocked on the
+  user, or the merge stopped on a conflict, the report says what is left, and the action runs only
+  if the user said it runs either way.
+- **The other sessions count.** The shutdown script refuses while another session still works.
+  The sleep script looks at them only with `-WaitForOthers`; pass it here. Never leave a session
+  out of the check to get past a refusal.
+- **"Also if you stop" or "or when usage runs out"**: start that skill's watchdog when the user
+  asks, for a sleep with `-WaitForOthers`. This session is idle between two notices while the
+  others work, so a watchdog that looks at this session alone would act in the middle of the watch.
+  With the others counted it acts once every session has stopped, done or not; tell the user that
+  when it is armed.
+
+Then run, as the last tool call of the session, with a tool timeout of 300000 ms, the one for the
+action the user named. `<skill>/../sleep` and `<skill>/../shutdown` are the skills beside this one:
+
+```
+pwsh -NoProfile -File <skill>/../sleep/scripts/power.ps1 -Action <Sleep|Hibernate> -WaitForOthers -Reason "The worktrees are merged."
+pwsh -NoProfile -File <skill>/../shutdown/scripts/power.ps1 -Reason "The worktrees are merged."
+```
 
 ## Rules
 
