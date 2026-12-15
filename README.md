@@ -12,7 +12,7 @@
   - **ENHANCED mode** compares dependencies, structure, and patterns against existing docs and prompts before adding gaps.
   - Auto-detects project type from build files (`package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, etc.).
 - **Reusable skills** (auto-discovered by Claude Code):
-  - `clean-vm-test` — Install a Windows package into a clean Hyper-V guest, drive it by keyboard and mouse, keep screenshots and a recording, and publish the report as a Claude Artifact
+  - `clean-vm-test` — Install a Windows package into a clean Hyper-V guest, drive it by keyboard and mouse, check the app's log after every case, hunt for bugs beyond the scripted cases, keep screenshots and a recording, and publish the report as a Claude Artifact
   - `commit` — Conventional commits (asks before push)
   - `commit-push` — Autonomous commit + push
   - `merge-worktree` — Merge and clean up git worktrees (auto-commits dirty WIP)
@@ -27,7 +27,7 @@
   - `shutdown` — Shut down the computer when the work is over, only once the other sessions are idle, with a Windows countdown first, and a watchdog that acts when the session stops at a usage limit
   - `sleep` — Sleep or hibernate the computer when the work is over, with a notice and a wait first, and a watchdog that acts when the session stops at a usage limit
   - `ship-pr` — Take finished work to a pull request a maintainer can merge: cut it into reviewable parts, review, validate and prove each branch on its own, publish with an honest description, then follow review bots, maintainer replies, CI and stale warnings until it is merged or closed
-  - `ship-release` — Land every worktree, bump the version, test the package (in a clean Windows guest when the project has one), publish and check the release, update the docs, and optionally shut down, sleep or hibernate at the end
+  - `ship-release` — Land every worktree, bump the version, test the package (in a clean Windows guest when the project has one: one full pass, a bug hunt, and a case for each bug the previous release let through), publish and check the release, update the docs, and optionally shut down, sleep or hibernate at the end
   - `temp-style-editor` — Throwaway in-app controls to choose a style by eye, auto-saved so a restart keeps the tuning, then bake it in and remove every trace
   - `tool-review` — Measure from the local session transcripts how Claude Code picks and calls its tools (ToolSearch, MCP servers, IDE commands, web search, GitHub, subagent briefs), check the tool rules in the global `CLAUDE.md` against those numbers and the live tools, compare before and after the last rule change, and propose rule edits
   - `usage-review` — Measure Claude Code usage from the local session transcripts (model mix, main-thread context, delegation, parallel subagents, usage-limit messages), compare before and after the last rule change, and propose edits to the usage rules in the global `CLAUDE.md`; a first run takes a baseline and offers starter rules, and when a new model shows up or the last check is a month old, it compares the model table in the rules with Anthropic's current model pages
