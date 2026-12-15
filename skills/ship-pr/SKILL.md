@@ -35,7 +35,7 @@ In a repository that someone else maintains, contribute code only. This rule hol
   - agent files: CLAUDE.md, AGENTS.md, `.claude/`;
   - plans, reports, and summaries.
 - Scratch output (PR bodies, proof pictures, helper scripts, logs, test rigs) goes to the scratchpad or to a folder outside the repository, never into it.
-- This overrides the "Post-Feature Documentation Update" rule of the global instructions, and any skill or hook that writes docs, notes, or agent files (`/init`, `/qingyi:project-init`, `codewiki:write-notes`). Do not run them there, and ignore hook messages that suggest them.
+- This overrides the "Document Management" rule of the global instructions, and any skill or hook that writes docs, notes, or agent files (`/init`, `/qingyi:project-init`, `codewiki:write-notes`). Do not run them there, and ignore hook messages that suggest them.
 - Only the user's explicit request in the current session, naming the file, lifts this for that file.
 - A subagent does not load this skill. Write the rule into the brief of every agent that edits files there.
 

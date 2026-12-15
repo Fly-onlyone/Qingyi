@@ -152,22 +152,53 @@ When asked to add or modify IDE run configurations, ALWAYS call `get_run_configu
 
 ---
 
+## Disk Use
+
+Builds, parallel agents and scratch copies fill the disk when nobody removes them. Keep every workspace small.
+
+- **Lean build settings stay.** Do not loosen a project's settings that keep build output small (reduced debug information, no incremental cache, a shared cache folder) without asking.
+- **Clean up after long work.** At the end of a long session, a release run or an experiment, run the project's cleanup script when it has one. Without one, delete the build output this session made outside the main build folder (a worktree's, an experiment's), and when the main build folder is large, say its size and offer the build tool's clean command.
+- **No leftovers.** Delete clones of other repositories, downloads, extracted archives and scratch builds once the check that needed them is done, in the scratchpad and the temporary folder too.
+- **Shared caches are not yours.** Never prune a cache that other projects use (Docker's build cache, a package manager's cache) silently: say what it holds and offer the command.
+- Subagents may not load this file. Write this rule into the brief of an agent that builds or downloads.
+
+---
+
+## Apps Under Test Stay in the Background
+
+The user works on this computer while a session runs. A window opened to check or test an app (the project's own app, a dev build, a browser, an installer) must not appear in front of their work.
+
+- **NEVER** bring such a window to the foreground, give it the keyboard focus, or move the user's mouse pointer: no `SetForegroundWindow`, no `SendInput` or pointer moves, no Alt+Tab, no `Start-Process` that activates the window.
+- Start it without activating it, and keep it outside the visible desktop (a position off every monitor, set with `SWP_NOACTIVATE`), or run it in the project's test VM when it has one.
+- Capture it by window handle (`PrintWindow` with `PW_RENDERFULLCONTENT`, or another capture that needs no focus), and drive it with means that need no focus: UI Automation, posted window messages, the app's own test hooks.
+- When a step cannot be done without bringing the window to the front, do not do it: skip it and say which step and why, or ask first.
+- Close only the windows and processes the session started.
+- Subagents may not load this file. Write this rule into the brief of every agent that starts an app.
+
+---
+
 ## Other Maintainers' Repos
 
 In a repository that someone else maintains, contribute code only: no scripts, docs, notes, agent files, plans or reports. A repository is someone else's when the user says so, when it is a fork, or when the user has neither admin nor maintain permission on it.
 
-Before the first edit there, load the `qingyi:ship-pr` skill and follow its section "Other maintainers' repositories: code only". It has the checks, what is allowed, and what lifts the rule. The rule overrides "Post-Feature Documentation Update" below, and any skill or hook that writes docs, notes, or agent files.
+Before the first edit there, load the `qingyi:ship-pr` skill and follow its section "Other maintainers' repositories: code only". It has the checks, what is allowed, and what lifts the rule. The rule overrides "Document Management" below, and any skill or hook that writes docs, notes, or agent files.
 
 ---
 
-## Post-Feature Documentation Update
+## Document Management
 
 Not in other maintainers' repositories (see above).
 
-After completing a major feature implementation (a new user-facing capability, or new modules/files that change the project's structure or patterns), **ask the user** whether they want to update project documentation:
+**Update, then report.** When a change makes a project document wrong or incomplete (a new user-facing capability, new modules or files that change the structure or patterns, a changed command, rule or convention), update the documents in the same task. Do not ask first.
 
-- **Project CLAUDE.md** — Add new patterns, key files, or conventions introduced by the feature
-- **Rule files** (`.claude/rules/`) — Update architecture, code-guide, or other rules if the feature changes project patterns
-- **README.md** — Update features list, architecture diagram, API reference, or other sections affected by the feature
+- **Agent files** (`CLAUDE.md`, `AGENTS.md`, `.claude/rules/`): the rules, commands and conventions the change adds or replaces.
+- **README.md**: the features list, the install and usage steps, and any other section the change affects.
 
-**Do NOT auto-update docs.** Ask: "Should I update the project docs (CLAUDE.md / rules / README) to reflect this feature?"
+Then say in the chat what changed: one line for each file.
+
+**Keep documents lean.** An agent file is read in every session, so each line costs every time.
+
+- **One home for each fact.** Before adding text, look for where the fact already lives: the code and its comments, a generated wiki or reference, a skill, another document. Point to it and do not repeat it.
+- **An agent file holds what an agent cannot find elsewhere:** rules (must, never) with their reason in a clause, commands, and pointers. How the code works belongs to the code and the wiki. What a past run found belongs to the commit, the changelog or the roadmap: keep only the rule it led to.
+- **Replace, do not append.** Rewrite the sentence that became wrong. Delete a rule when its reason is gone.
+- **Trim with the change.** When an addition makes a section longer than about a screen, cut or move detail in the same change. Remove stale or repeated text you meet while editing; when that is a large job, report it and do not start it unasked.
