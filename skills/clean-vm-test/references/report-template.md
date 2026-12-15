@@ -13,6 +13,9 @@ report\
     screenshots\NN-<case>.png
     recording\session.mp4, session.start.txt
     logs\results.json, timing.jsonl, timing.md, run.log, facts-*.json, vm.json
+    logs\shots-diff.md             the pictures that changed since the earlier run
+    logs\review.md                 every possible problem raised, and how it was closed
+    hunt\steps.jsonl, NNN-<note>.png   the hunt, step by step
 ```
 
 ## Sections, in this order
@@ -20,25 +23,39 @@ report\
 1. **Summary.** What was tested (package name, version, commit), where (guest Windows
    build, VM size, hypervisor), the counts, and the verdict in two or three sentences. A
    reader who stops here knows whether the package can ship. Show the counts as a row
-   of verdict tiles. State how long the run took (total, and the setup before the film
+   of verdict tiles. Say what kind of pass this was: the full list, or a selected one
+   with the cases it ran and why the others were left out. Say whether a hunt ran, and
+   how many possible problems are still open. State how long the run took (total, and the setup before the film
    started), and carry a "Slowest steps" table (the ten slowest cases, steps and waits,
    with seconds) and a "Waits that hit their deadline" list (what was waited for, the
    deadline, the case). A wait that hit its deadline is a slow page or a missing signal,
    not a verdict. Paste or link the timing summary, `logs\timing.md`.
-2. **Findings.** One table: number, severity, one-line statement, state (open, fixed in
-   this run, not a defect). Worst first. Each row links to its section.
+2. **Findings.** One table: number, severity, one-line statement, found by, state (open,
+   fixed in this run, not a defect). Worst first. Each row links to its section.
+   "Found by" is one of: script check, error check (the log and event-log look after
+   each case), picture reader, picture comparison, hunt, user. Under the table, one line
+   with the count per source: it shows which part of the test earns its time.
 3. **One section per finding.** What a user sees, how it was reproduced, the evidence
    (the screenshots inline, output quoted, a button that plays the recording from the
    case), the cause with file and line when known, and a suggested fix. Say plainly when
    the cause is a guess.
-4. **What worked.** The cases that passed, each with its screenshots and a recording
+4. **Possible problems raised.** The table of `logs\review.md`, whole: what a reader, the
+   hunter or the error check raised, its state, and the probe that closed it. Rows that
+   are still open come first. A failed case that was judged a fault of the rig is a row
+   here, with its proof. Leave the section in when the table is empty, and say so.
+5. **Hunt.** The charters that ran, what each tried (a few words, with the step numbers
+   of `hunt\steps.jsonl`), what each found, and the charters the time box did not reach.
+   When no hunt ran, say so and why.
+6. **What worked.** The cases that passed, each with its screenshots and a recording
    button.
-5. **Recording.** The whole run as one video, with a list of the cases and the time
+7. **Recording.** The whole run as one video, with a list of the cases and the time
    each began. Leave the section out, and say why, when the run made no recording.
-6. **Not tested.** What the run could not cover and why (no graphics processor in the
-   guest, no network service, a click target that moves).
-7. **Test rig.** Host, guest, how to run it again: the exact commands.
-8. **Evidence index.** Every file, with one line on what it shows. Link the files the
+8. **Not tested.** What the run could not cover and why (no graphics processor in the
+   guest, no network service, a click target that moves), the cases a selected pass
+   left out, and the groups of "Cases to cover" that have no case yet (data states,
+   window states, error paths).
+9. **Test rig.** Host, guest, how to run it again: the exact commands.
+10. **Evidence index.** Every file, with one line on what it shows. Link the files the
    page publishes; name the logs, which stay in the folder.
 
 ## Counting
@@ -56,6 +73,11 @@ Use four verdicts: pass, fail, inconclusive, recorded. From the script's statuse
 | `pass`, `fail` | the same, unless a screenshot shows otherwise |
 | `note` | pass or fail after reading its screenshots; recorded when the case only measures something; inconclusive when the screenshots cannot settle it |
 | `error` | inconclusive: the harness failed (the VM did not start, a command timed out). Never a failure of the app. Repeat the case by hand if it matters |
+| `fail` on `<case>-errors` | fail: the app logged an error or crashed while that case ran. Not a defect only when the line is one the test alone can cause, and then it belongs in `ExpectedErrors` |
+
+A `fail` becomes "not a defect" only with proof that the rig was wrong: the line of the
+script, or the step done by hand with its picture (`references/bug-hunt.md`). Without
+proof it stays a fail.
 
 ## Severity
 

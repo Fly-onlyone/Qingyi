@@ -12,7 +12,8 @@
 # started, ended and seconds), logs\results.json, logs\facts-*.json,
 # logs\timing.jsonl and logs\timing.md (what took the time), and logs\run.log, a
 # transcript of everything the run prints. The script decides only what a
-# program can decide (exit codes, files, processes). Whether a page was drawn
+# program can decide (exit codes, files, processes, and after every case
+# whether the app logged an error or crashed). Whether a page was drawn
 # correctly is for whoever reads the screenshots.
 #
 # This script has no fixed sleep. A step waits for what it needs (Wait-Until,
@@ -90,6 +91,16 @@ $app = @{
     # Used only when C1 needed the bypass. Runs through cmd.exe; {0} is the
     # install folder.
     UninstallBypass = "powershell -ExecutionPolicy Bypass -File `"{0}\uninstall.ps1`""
+    # The app's log in the guest, read after every case for new error lines;
+    # wildcards for a log that rolls over, "" when the app writes none. The
+    # event log's crash and hang entries are read either way.
+    Log       = "$guestHome\AppData\Local\MyApp\logs\*.log"
+    # What an error line of that log looks like.
+    ErrorPattern = '\b(ERROR|FATAL|PANIC)\b|panicked at|Unhandled exception'
+    # Patterns for error lines that only this script can cause, with the case
+    # that causes each. A line a user or another program can cause too is a
+    # defect of the app and stays out of this list.
+    ExpectedErrors = @()
 }
 
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -152,6 +163,30 @@ function Save-Results {
     Move-Item "$file.tmp" $file -Force
 }
 
+# After every case: did the app log an error or crash while it ran? A case
+# checks what it was written to check, and an error nobody thought of shows
+# only here. New lines become a failed result "<case>-errors". The first call
+# only takes the mark. A guest that is off, or too busy to answer (see P1), is
+# not asked; a probe that gets no answer is written to run.log and judges
+# nothing, and M1 reads the event log of the whole run at the end.
+$script:errorMark = $null
+function Add-ErrorCheck {
+    param([string]$Id)
+    if ($starved -or (Get-VmState) -ne "Running") { return }
+    try {
+        $probe = Get-GuestAppErrors -LogPath $app.Log -Pattern $app.ErrorPattern -ProcessName $app.Process `
+            -Expected $app.ExpectedErrors -Mark $script:errorMark
+    } catch {
+        "probe ${Id}: the error check got no answer: $($_.Exception.Message)"
+        return
+    }
+    $script:errorMark = $probe.Mark
+    if ($probe.Lines.Count) {
+        Add-Result -Id "$Id-errors" -Title "Errors while $Id ran" -Expect "no new error line in the app's log, no crash entry in the event log" `
+            -Status fail -Observed "$($probe.Lines.Count) new error lines or crash entries" -Output ($probe.Lines -join "`n")
+    }
+}
+
 # Run one case; a thrown error becomes an "error" result and the run goes on.
 # Every result the case added gets started (so the report can jump the
 # recording to it: recording\session.start.txt holds when the film began),
@@ -171,6 +206,7 @@ function Test-Case {
         Add-Result -Id $Id -Title $Title -Expect $Expect -Status error `
             -Observed "the harness failed: $($_.Exception.Message)" -Shots @($shot | Where-Object { $_ })
     } finally {
+        Add-ErrorCheck $Id
         $seconds = [math]::Round($clock.Elapsed.TotalSeconds, 1)
         for ($i = $first; $i -lt $results.Count; $i++) {
             $results[$i] | Add-Member -NotePropertyName started -NotePropertyValue $began.ToString("o") -Force
@@ -316,6 +352,8 @@ try {
     # Marked as downloaded from the internet, as a browser marks it.
     Measure-Step "copy the package" { Copy-ToGuest -Path $Zip -GuestDirectory "$guestHome\Downloads" -MarkDownloaded }
     $guestZip = "$guestHome\Downloads\$(Split-Path -Leaf $Zip)"
+    # Take the mark now: what the logs held before the first case is not the test's.
+    Add-ErrorCheck "setup"
 
     Test-Case "B1" "Guest before install" "recorded only" {
         $facts = Get-Facts "before"
@@ -435,6 +473,20 @@ try {
         Wait-ScreenSettled -TimeoutSec 3 -What "the click is answered"
         Add-Result -Id "N1" -Title "Mouse" -Expect "a click on a control presses it" -Status note -Shots @(Shot "after-click") `
             -Observed "clicked ($x,$y); read the screenshot"
+    }
+
+    Test-Case "W1" "Small window" "at a small size every control is still whole and within reach" {
+        # A layout that holds at the size the app opens with can break at a
+        # narrow one: a toolbar that runs past the edge, a column drawn over its
+        # neighbour, a button pushed out of the window. CHANGE: the smallest
+        # size your app allows, and a page with many controls open.
+        if ($starved) { throw "the guest is too busy to resize the window (see P1)" }
+        $before = Shot "window-default"
+        $script:window = Set-GuestWindowSize -ProcessName $app.Process -Width 800 -Height 600
+        Wait-ScreenSettled -TimeoutSec 3 -What "the window is drawn at the small size"
+        $after = Shot "window-small"
+        Add-Result -Id "W1" -Title "Small window" -Expect "at a small size every control is still whole and within reach" -Status note -Shots @($before, $after) `
+            -Observed "asked for 800x600, the window is $($window.Right - $window.Left)x$($window.Bottom - $window.Top); read the screenshot for controls that are cut off, drawn over each other or out of reach"
     }
 
     Test-Case "H1" "Close the app" "Alt+F4 ends it" {

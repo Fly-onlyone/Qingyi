@@ -8,8 +8,10 @@ description: >-
   sleeps", or wants screenshots or a screen recording of a Windows app running in a
   guest. Also use when a Windows app works on the development machine and nothing
   proves it installs and starts where the compiler, runtime libraries, git and a
-  graphics card are missing, or when the guest test is too slow ("the VM test is too
-  slow", "speed up the guest test"). Windows host with Hyper-V.
+  graphics card are missing, when the guest test is too slow ("the VM test is too
+  slow", "speed up the guest test"), or when it passes and the app still has bugs
+  ("hunt for bugs in the VM", "why did the VM test miss this bug", "the test passed
+  but the app is broken"). Windows host with Hyper-V.
 ---
 
 # Clean VM Test
@@ -58,14 +60,22 @@ Get-VMSnapshot -VMName * | Select-Object VMName, Name
    adds the checkpoint `clean-gpu`, a guest with a share of the host's graphics card.
 3. **Write the cases** in the copied template. Read the project's README and install
    notes first: the first install case does exactly what they tell a user to do.
+   Set the template's `Log` and `ErrorPattern`, so that every case is followed by a look
+   at the app's log. See each new case fail once, on the previous package or with its
+   condition broken on purpose, before trusting it to pass.
 4. **Run it** in the background and follow its log, `logs\run.log` in the report folder.
    Every run restores `clean` first.
    With `-Gpu` it restores `clean-gpu` and attaches the card. Run both passes when the
-   app draws with Direct3D: they are two different user machines.
+   app draws with Direct3D: they are two different user machines. In a release run the
+   second pass is the selection the project's facts name (`qingyi:ship-release`, "The
+   passes").
    Keep the run short and timed: see "Keep the run fast" below.
-5. **Read every screenshot** the run saved. The script judges exit codes, files and
-   processes. Only a reader can tell that a page is blank.
-6. **Write the report as a Claude Artifact**, summary first, as
+5. **Read every screenshot** the run saved, to find defects and not to confirm the
+   cases: "Read to find defects" below. The script judges exit codes, files, processes
+   and the app's log. Only a reader can tell that a page is blank.
+6. **Hunt for bugs** in every release run, and whenever the user asks for a hunt: "Hunt
+   for bugs" below.
+7. **Write the report as a Claude Artifact**, summary first, as
    `references/report-template.md` lays out. It is required, not offered: a test run
    ends with a published report.
    - Before writing the page, take the steps the `Artifact` tool asks for a new page
@@ -95,7 +105,7 @@ Get-VMSnapshot -VMName * | Select-Object VMName, Name
      published.
 
    Give the user the link at the end. The Artifact is private until they share it.
-7. **Shut the guest down** (`Stop-Guest`) and leave the VM and its checkpoint in place.
+8. **Shut the guest down** (`Stop-Guest`) and leave the VM and its checkpoint in place.
 
 ## Cases to cover
 
@@ -113,9 +123,17 @@ Get-VMSnapshot -VMName * | Select-Object VMName, Name
 | Sleep and wake | after the guest sleeps and wakes, the app draws, answers input, reaches its background processes and the network, and its timed work runs again |
 | Uninstall | processes, files, `PATH` entry and shortcuts are gone; list what stays |
 | Event log | no crash of the app was logged |
+| Data states | the app with nothing opened, with data of real size, with messy data (CRLF and mixed line endings, non-ASCII names, spaces, long paths), with a file removed behind its back, with data of the previous version and of a newer one |
+| Window states | at the smallest window, at 125 percent scaling and on a 1024x768 screen every control is whole and within reach |
+| Error paths | with the network cut or a background process killed, the app says so, goes on, and recovers when it is back |
+| Second copy | a second start, and a second window, share or refuse cleanly |
 
 A case with no documented expected result is recorded, not passed. Run the restart, sleep, uninstall and event-log cases even when the docs are silent about them; drop a group only when it cannot apply (no command-line program, no shortcut, no program
 that keeps running).
+
+The last four groups are where shipped bugs came from: tidy sample data at the default
+window size is the one machine no user has. Keep the messy data as a fixture beside the
+test script.
 
 ### Sleep and wake
 
@@ -158,6 +176,49 @@ This case has not yet run on a real guest. After its first run, write what happe
 The same goes for the bundled `scripts\test-template.ps1` and `Vm.ps1` as they are now: their
 waiting, timing and helper functions were proven in a project's rig that shares this code, and
 the template itself has not been run since the port. Run it on a few cases with `-Only` first.
+`Get-GuestAppErrors`, `Set-GuestWindowSize` and `hunt.ps1` are newer still: proven on the
+host only (the log reader under Windows PowerShell 5.1, the per-case check with the guest
+call replaced), not yet on a guest. After their first guest run, write what happened into
+`references/hyperv-notes.md`.
+
+## Read to find defects
+
+Most defects of the app in past runs came from the pictures, and several were in the
+pictures of a release that shipped them. Full method: `references/bug-hunt.md`.
+
+1. Run `pwsh scripts\vm\compare-shots.ps1 -Report <this run> -Previous <the previous
+   release's full pass, same machine profile>`. It writes `logs\shots-diff.md`: the
+   pictures that changed, largest change first, the new ones and the ones that are gone.
+2. The agent that owns the run starts a reader agent, other than the one that ran the
+   cases, with the checklist of the reference. Changed pictures first, each beside its
+   earlier one; then all the rest. The pictures of a small-screen pass get the same care.
+3. The owner of the run writes every possible problem the reader names into
+   `logs\review.md`, in the reader's words, before anything else is done with it. A row
+   is closed only by a probe, never by a later summary. A probe is one of:
+   - the defect shown again, or its cause shown in the code or in the script;
+   - the step done by hand with a picture of the right result;
+   - for a failure seen once: three more runs of the case after the same cases that came
+     before it, all passing. The row then closes as "not repeated in 3 runs" and stays in
+     the report. A rerun of the case alone closes nothing.
+
+## Hunt for bugs
+
+A case proves what someone thought of, and most bugs that ship are in what no case tried
+(the numbers are in the reference). Running the same cases again finds little.
+
+- The agent that owns the run starts a separate hunter, with the brief the reference
+  lays out, and writes everything the hunter hands back into `logs\review.md`.
+- The hunter works from charters: each feature that is new or changed, crossed with the
+  conditions of the project's hunt list (`scripts\vm\hunt-list.md`; the starter list is in
+  the reference). The time box is 30 minutes by the host's clock, or the figure in the
+  project's facts. Stop early only when every charter ran.
+- It drives the running guest one step at a time with `pwsh scripts\vm\hunt.ps1`, which
+  writes down each step and its picture, so that a find can be repeated.
+- A find is repeated from a restored checkpoint, cut to its shortest steps, and written as
+  a case that fails before the fix. Its condition goes onto the hunt list.
+
+Charters, the starter hunt list, the commands and what to do with a find:
+`references/bug-hunt.md`.
 
 ## Helpers in `Vm.ps1`
 
@@ -172,6 +233,8 @@ the template itself has not been run since the port. Run it on a few cases with 
 | `Invoke-GuestExe -Exe -Arguments` | one program; returns `ExitCode`, `Stdout`, `Stderr` |
 | `Start-GuestExe -Exe -Arguments` | a window program, not waited for |
 | `Show-GuestWindow -ProcessName` | waits for the window, gives it the keyboard focus, returns its position |
+| `Set-GuestWindowSize -ProcessName -Width -Height` | gives the window a size and returns where it then is; an app may refuse a size below its minimum |
+| `Get-GuestAppErrors -LogPath -Pattern -ProcessName -Expected -Mark` | new error lines of the app's log and new crash or hang entries of the event log since the mark; returns `Lines` and the next `Mark`; throws when the guest gave no answer. The template calls it after every case |
 | `Save-Screenshot -Path` | the guest's screen as PNG |
 | `Send-Keys "ctrl+k", "enter"`, `Send-Text "words"` | real key presses |
 | `Send-Click -X -Y`, `Send-Scroll` | real mouse input, in screen pixels |
@@ -235,6 +298,17 @@ The helper's design and its fallback rules are in `references/hyperv-notes.md`.
 - **Empty output is a failed probe.** A command that timed out prints nothing. Never
   read nothing as "no process is running" or "no file is left".
 - **A harness failure is not an app failure.** Report it as inconclusive and rerun.
+- **A failed case is the app's until the rig is proven wrong.** Proof is the wrong line
+  of the script with the case passing after its fix, or the same step done by hand with
+  a picture of the right result. "A rig problem", "flaky" and "the test made it" are not
+  proofs (`references/bug-hunt.md`). Until there is proof, the case is a finding.
+- **An error nobody expected is a finding.** The template reads the app's log and the
+  event log after every case and fails `<case>-errors` on a new line. `ExpectedErrors`
+  holds only what the test alone can cause, never what a user or another program can
+  cause too.
+- **Turn notes into checks.** Where a program can decide (a line of text present, a
+  region of the screen changed, a log line), make the `note` a check; keep `note` for
+  what only eyes can judge.
 - **The guest `provision.ps1` builds has no graphics card.** Its only display adapter is
   "Microsoft Hyper-V Video", so Direct3D runs on the processor. That is a real case
   (virtual machines, remote desktop, broken drivers) but not the usual user's machine.
@@ -280,6 +354,9 @@ The helper's design and its fallback rules are in `references/hyperv-notes.md`.
 | Logging no durations | slow spots are found only by watching the film | `logs\timing.jsonl`, `Write-TimingSummary`, durations in the report |
 | Removing a pause because it looks like a sleep | a dead button or a late redraw goes unseen | a `Hold-For` with a reason stays; a speed pass touches bare sleeps only |
 | Proving a rig change with a full pass | an hour per try | `-Only` on a few cases, then one full pass |
+| Test data that is small and tidy | a bug with CRLF files shipped twice; the guest's sample was nearly all LF | messy data as a fixture: line endings, names, size, files gone |
+| Every picture at the default window size | a toolbar past the window's edge, found after the release | the window-state cases; `Set-GuestWindowSize` |
+| A fix proven by a case that passes on both versions | a fix shipped half done; its case read a summary line | see the case fail on the previous package |
 
 ## Additional Resources
 
@@ -289,7 +366,12 @@ The helper's design and its fallback rules are in `references/hyperv-notes.md`.
   and what to do without Hyper-V. Also what a run costs, and how the guest helper works.
 - **`references/report-template.md`**: report layout, verdicts, severities, embedding
   screenshots and the recording, and the Artifact size limits.
+- **`references/bug-hunt.md`**: why cases miss bugs, the hunt (who, charters, the starter
+  hunt list, the commands, what to do with a find), reading pictures to find defects, the
+  `logs\review.md` table, proof that a failure is the rig's, and what each bug that got
+  out asks of the test.
 - **`scripts/`**: `Vm.ps1`, `record.ps1`, `provision.ps1`, `provision-gpu.ps1`,
   `autounattend.xml`, `guest/update-windows.ps1`, `guest/agent.ps1` (the guest helper),
-  `test-template.ps1`. Run them with
+  `test-template.ps1`, `compare-shots.ps1` (which pictures changed since an earlier run;
+  host only), `hunt.ps1` (one recorded step of a hunt). Run them with
   `pwsh`, never by bare path.

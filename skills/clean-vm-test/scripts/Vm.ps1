@@ -18,6 +18,8 @@
 #                        through one shared PowerShell Direct session
 #                        (Invoke-InGuest -Reuse); the scheduled task of
 #                        Invoke-GuestScriptByTask is the fallback and -NoAgent
+#   errors               Get-GuestAppErrors: new error lines of the app's log and
+#                        new crash entries of the event log, since a mark
 #   waiting              Wait-Until (a condition, with a deadline), Hold-For (a
 #                        pause that is a test), Wait-ScreenChange,
 #                        Wait-ScreenStill, Wait-ScreenSettled (the host watches
@@ -614,6 +616,129 @@ if (`$window -ne [IntPtr]::Zero) {
     Send-Click -X ([int](($window.Left + $window.Right) / 2)) -Y ($window.Top + 10)
     $window
 }
+
+# Give a program's main window a size, in pixels of the guest's screen, and
+# return where it then is (Left, Top, Right, Bottom). For the window-state
+# cases: a layout that holds at the size the app opens with can break at a
+# narrow one. A maximized or minimized window is restored first; the window
+# keeps its place. An app may refuse a size below its own minimum: compare
+# what comes back with what was asked for. Take a screenshot afterwards and
+# read the click positions again, they have moved.
+function Set-GuestWindowSize {
+    param(
+        [Parameter(Mandatory)][string]$ProcessName,
+        [Parameter(Mandatory)][int]$Width,
+        [Parameter(Mandatory)][int]$Height,
+        [int]$TimeoutSec = 30
+    )
+    $run = Invoke-GuestScript -InProcess -TimeoutSec $TimeoutSec -Script @"
+$script:GuestTypes
+$script:GuestWindowOf
+[void][VmTest.Windows]::SetProcessDPIAware()
+`$window = Get-MainWindow '$ProcessName'
+if (`$window -ne [IntPtr]::Zero) {
+    # 9 is SW_RESTORE. 0x16 is SWP_NOMOVE, SWP_NOZORDER and SWP_NOACTIVATE.
+    if ([VmTest.Windows]::IsZoomed(`$window) -or [VmTest.Windows]::IsIconic(`$window)) { [void][VmTest.Windows]::ShowWindow(`$window, 9) }
+    [void][VmTest.Windows]::SetWindowPos(`$window, [IntPtr]::Zero, 0, 0, $Width, $Height, 0x16)
+    Start-Sleep -Milliseconds 300
+    `$rect = New-Object VmTest.Windows+Rect
+    [void][VmTest.Windows]::GetWindowRect(`$window, [ref]`$rect)
+    "rect=`$(`$rect.Left),`$(`$rect.Top),`$(`$rect.Right),`$(`$rect.Bottom)"
+}
+"@
+    if ($run.Output -notmatch 'rect=(-?\d+),(-?\d+),(-?\d+),(-?\d+)') {
+        throw "no window of '$ProcessName' to resize: $($run.Output) $($run.Stderr)"
+    }
+    [pscustomobject]@{ Left = [int]$Matches[1]; Top = [int]$Matches[2]; Right = [int]$Matches[3]; Bottom = [int]$Matches[4] }
+}
+
+# What went wrong in the guest since the last look: the lines of the app's log
+# that match -Pattern, and the entries of the Windows event log that record a
+# crash or a hang of -ProcessName. Returns Lines (empty when all is well) and
+# Mark. Hand the mark to the next call, which then reports only what came
+# after it. A call without a mark reports nothing and only takes the mark:
+# what the log held before the test began is not the test's.
+#
+# -LogPath is a file in the guest (UTF-8 or ASCII), or a pattern with
+# wildcards for a log that rolls over. -Expected holds patterns for lines that
+# only the test itself can cause; a line that a user or another program can
+# cause too does not belong there. It reads and starts nothing, so it runs in
+# the helper's own process. It throws when the guest gave no answer: no answer
+# must never read as "no errors".
+function Get-GuestAppErrors {
+    param(
+        [string]$LogPath,
+        [string]$Pattern = '\b(ERROR|FATAL|PANIC)\b|panicked at|Unhandled exception',
+        [string]$ProcessName,
+        [string[]]$Expected = @(),
+        [string]$Mark,
+        [int]$TimeoutSec = 30
+    )
+    # The values go into the guest's script as single-quoted text.
+    $quoted = { param($text) "$text" -replace "'", "''" }
+    $run = Invoke-GuestScript -InProcess -TimeoutSec $TimeoutSec -Script @"
+`$logPath = '$(& $quoted $LogPath)'
+`$pattern = '$(& $quoted $Pattern)'
+`$process = '$(& $quoted $ProcessName)'
+`$markText = '$(& $quoted $Mark)'
+`$old = @{}
+`$since = `$null
+if (`$markText) {
+    `$mark = `$markText | ConvertFrom-Json
+    if (`$mark.files) { `$mark.files.psobject.Properties | ForEach-Object { `$old[`$_.Name] = [long]`$_.Value } }
+    `$since = [datetime]::Parse("`$(`$mark.time)", [System.Globalization.CultureInfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::RoundtripKind)
+}
+`$now = Get-Date
+`$files = [ordered]@{}
+`$found = New-Object System.Collections.Generic.List[string]
+if (`$logPath) {
+    foreach (`$file in @(Get-Item -Path `$logPath -ErrorAction SilentlyContinue | Where-Object { -not `$_.PSIsContainer })) {
+        `$stream = [System.IO.File]::Open(`$file.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]'ReadWrite, Delete')
+        try {
+            # A known file is read from where the last look ended; one that became
+            # shorter, or is new, from its start; with no mark, nothing is read.
+            `$from = if (`$old.ContainsKey(`$file.FullName) -and `$old[`$file.FullName] -le `$stream.Length) { `$old[`$file.FullName] } elseif (`$markText) { 0 } else { `$stream.Length }
+            [void]`$stream.Seek(`$from, [System.IO.SeekOrigin]::Begin)
+            `$bytes = New-Object byte[] ([int](`$stream.Length - `$from))
+            `$read = 0
+            while (`$read -lt `$bytes.Length) {
+                `$count = `$stream.Read(`$bytes, `$read, `$bytes.Length - `$read)
+                if (`$count -le 0) { break }
+                `$read += `$count
+            }
+        } finally { `$stream.Dispose() }
+        # Whole lines only: a line still being written is read the next time.
+        `$whole = if (`$read -gt 0) { [Array]::LastIndexOf(`$bytes, [byte]10, `$read - 1) + 1 } else { 0 }
+        `$files[`$file.FullName] = `$from + `$whole
+        foreach (`$line in ([System.Text.Encoding]::UTF8.GetString(`$bytes, 0, `$whole) -split '\r?\n')) {
+            if (`$line -match `$pattern -and `$found.Count -lt 50) {
+                `$text = `$line.Trim()
+                `$found.Add(`$file.Name + ': ' + `$text.Substring(0, [Math]::Min(400, `$text.Length)))
+            }
+        }
+    }
+}
+if (`$process -and `$since) {
+    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error', 'Application Hang'; StartTime = `$since } -ErrorAction SilentlyContinue |
+        Where-Object { `$_.Message -match [regex]::Escape(`$process) } | Select-Object -First 10 | ForEach-Object {
+            `$text = (`$_.Message -replace '\s+', ' ').Trim()
+            `$found.Add('event log: ' + `$_.ProviderName + ' ' + `$_.TimeCreated.ToString('o') + ' ' + `$text.Substring(0, [Math]::Min(300, `$text.Length)))
+        }
+}
+'__MARK=' + (@{ files = `$files; time = `$now.ToString('o') } | ConvertTo-Json -Compress -Depth 3)
+`$found | ForEach-Object { '__LINE=' + `$_ }
+"@
+    $answer = @("$($run.Output)" -split "`r?`n")
+    $taken = $answer | Where-Object { $_ -like "__MARK=*" } | Select-Object -Last 1
+    if (-not $run.Completed -or -not $taken) { throw "the guest gave no answer about errors: $($run.Output) $($run.Stderr)" }
+    $lines = @($answer | Where-Object { $_ -like "__LINE=*" } | ForEach-Object { $_.Substring(7) } | Where-Object {
+            $text = $_
+            -not ($Expected | Where-Object { $text -match $_ })
+        })
+    # The mark stays the guest's own text: its time is the guest's clock.
+    [pscustomobject]@{ Lines = $lines; Mark = $taken.Substring(7) }
+}
+
 function New-GuestDirectory {
     param([Parameter(Mandatory)][string]$GuestPath)
     Invoke-InGuest -Reuse -ArgumentList $GuestPath -ScriptBlock {
