@@ -60,7 +60,6 @@ When adding an option, declare it in `plugin.json`, reference it in the skill, a
   (features list and the Per-Skill Dependencies table).
 - `global-instructions/CLAUDE.md` is the target of the `~/.claude/CLAUDE.md` symlink, so an edit there applies to every
   session on this machine at once.
-
-## Quick Reference
-
-**Last Synced Commit**: `5ebe3f5` (2025-01-12)
+- A skill for maintaining this repository lives in `.claude/skills/`, which the plugin does not ship. `release-review`
+  is the one there: run it after releases made with `ship-release` to see what they let through, before changing
+  `ship-release` or `clean-vm-test`.
