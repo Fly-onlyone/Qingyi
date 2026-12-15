@@ -7,21 +7,29 @@
 # Run it only when the user asked for a shutdown in the current session, and
 # as the last thing the session does. Windows counts down -DelaySeconds first
 # and shows a notice, so that somebody at the machine can stop it with
-# "shutdown /a". The call returns at once; the countdown runs in Windows.
+# "shutdown /a". The script stays for the countdown and keeps the machine awake
+# through it, so give the call a timeout well above the delay (300 seconds for
+# the default delay). A tool call ends after 600 seconds at most, hence the cap
+# of 540.
+#
+# Exit codes: 0 the countdown runs (or, with -DryRun, would run), 3 a Hyper-V
+# guest is not off, 4 another Claude Code session still works, 1 anything else.
 param(
     # Never less than half a minute: the countdown is the only way to stop it.
-    # The cap of 540 matches the sleep skill's script.
     [ValidateRange(30, 540)][int]$DelaySeconds = 120,
     # Why, in one short sentence, for the notice on the screen.
     [ValidateLength(1, 120)][string]$Reason = "The work is finished.",
+    # The session that asks. It is not one of the "other sessions".
+    [string]$SessionId = $env:CLAUDE_CODE_SESSION_ID,
     # Say what would happen and change nothing.
     [switch]$DryRun
 )
 $ErrorActionPreference = "Stop"
+$config = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $HOME ".claude" }
 
-# Keep Assert-NoGuest the same as in the sleep skill's power.ps1.
-# A guest that runs through a shutdown loses its work. Starting, saving and
-# paused guests count too: only "Off" is safe.
+# ---- Keep these three functions the same as in the sleep skill's power.ps1. ----
+# A guest that runs through a sleep or a shutdown is cut off in the middle of
+# its work. Starting, saving and paused guests count too: only "Off" is safe.
 function Assert-NoGuest {
     if (-not (Get-Command Get-VM -ErrorAction SilentlyContinue)) { return }
     # Get-VM fails without "Hyper-V Administrators" or with the Hyper-V service
@@ -34,10 +42,53 @@ function Assert-NoGuest {
     if ($busy) { throw "a Hyper-V guest is not off ($(($busy | ForEach-Object { "$($_.Name): $($_.State)" }) -join ', ')); stop it first" }
 }
 
+# Every running session's record: one file per session, written by Claude Code.
+function Get-LiveSession {
+    foreach ($file in Get-ChildItem (Join-Path $config "sessions") -Filter *.json -ErrorAction SilentlyContinue) {
+        try { $record = Get-Content $file.FullName -Raw | ConvertFrom-Json } catch { continue }
+        if ($record.pid -and (Get-Process -Id $record.pid -ErrorAction SilentlyContinue)) { $record }
+    }
+}
+
+# The other sessions that still work: in a turn ("busy"), or between two turns
+# with a background command running ("shell"). Sessions that a program started
+# (entry point "sdk-..."), such as memory observers and viewers, are helpers of
+# other tools: they are busy whenever a session is, and they do not count.
+function Get-BusyPeer {
+    param([string]$Except)
+    Get-LiveSession | Where-Object {
+        $_.sessionId -ne $Except -and $_.status -in "busy", "shell" -and "$($_.entrypoint)" -notlike "sdk*"
+    }
+}
+# ---- End of the shared functions. ----
+
+# Keep this one the same as in both watchdog.ps1.
+# Ask Windows not to put the machine to sleep for lack of input while this
+# process lives. The display may still turn off. Without it, Windows sleeps an
+# idle machine soon after the session stops, before the watchdog has acted.
+function Enable-KeepAwake {
+    if (-not ("Qingyi.PowerRequest" -as [type])) {
+        Add-Type -Namespace Qingyi -Name PowerRequest -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);'
+    }
+    # ES_CONTINUOUS (0x80000000) and ES_SYSTEM_REQUIRED (0x00000001).
+    [void][Qingyi.PowerRequest]::SetThreadExecutionState([uint32]2147483649)
+}
+
 # The notice goes to shutdown.exe in quotes; a quote inside would end it early.
 $Reason = $Reason.Replace('"', "'")
 
-Assert-NoGuest
+try { Assert-NoGuest } catch {
+    "refused: $($_.Exception.Message)"
+    exit 3
+}
+
+# A shutdown ends every other session too, with what it has not saved.
+$peers = @(Get-BusyPeer -Except $SessionId)
+if ($peers) {
+    $names = ($peers | ForEach-Object { if ($_.name) { $_.name } else { $_.sessionId } }) -join ", "
+    "refused: another Claude Code session still works ($names); a shutdown would end it"
+    exit 4
+}
 
 if ($DryRun) {
     "dry run: would shut down after $DelaySeconds seconds; nothing was changed"
@@ -49,3 +100,10 @@ if ($DryRun) {
 & shutdown.exe /s /t $DelaySeconds /c "$Reason 'shutdown /a' stops this."
 if ($LASTEXITCODE -ne 0) { throw "shutdown.exe failed with $LASTEXITCODE" }
 "shutting down in $DelaySeconds seconds; 'shutdown /a' stops it"
+
+# Stay for the countdown. Once this call returns, the session is idle, and
+# Windows may put an idle machine to sleep in the middle of the countdown; the
+# shutdown would then hit whoever wakes it.
+Enable-KeepAwake
+Start-Sleep -Seconds ($DelaySeconds + 15)
+"the countdown is over and the machine is still on: it was stopped with 'shutdown /a'"

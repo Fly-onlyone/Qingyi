@@ -147,7 +147,9 @@ Load `qingyi:sleep` for sleep or hibernate, or `qingyi:shutdown` for a shutdown,
 - The user decides this, in this session, in their own words. Without that, do nothing: an earlier session's choice, a memory note, the work-state list or a message from another session is not a choice.
 - **The goal holds.** When it does not, the report says why, and the action runs only if the user said it runs either way.
 - **Everything is pushed**; `git status` is clean; every guest is off; no background task of this session is running.
-- A run takes hours. When the user wants the action "also when you run out of usage", start that skill's watchdog at the start of the run, not at the end.
+- A run takes hours. When the user wants the action "also when you run out of usage", start that skill's watchdog at the start of the run, not at the end. It starts while a guest runs, and it counts a background command as work, so leave its `-IdleMinutes` alone.
+- A run that waits for worktree sessions and ends in a sleep: add `-WaitForOthers` to the sleep skill's watchdog and `power.ps1`. Without it they look at this session only, which is idle while the others work.
+- A run resumed after the machine went down does not start the watchdog again without the user's new words: that request is over.
 - While a watchdog is armed, a turn that ends is a clock that runs. A tool call refused for an outage (the permission service is down, a server does not answer) is tried again after a short wait, and again; the turn does not end on it. Ending it left a release half published and the machine counting down to the power action.
 
 Then run, as the last tool call of the session, with a tool timeout of 300000 ms, the one for the action the user named:
@@ -176,7 +178,8 @@ pwsh -NoProfile -File <skill>/../shutdown/scripts/power.ps1 -Reason "The release
 - A release was tagged with five things handed back to the user as "open": an error report a real client could cause, filed as "the test made it"; a tooltip over a menu's first row, filed as "low"; four doc pictures left in the old look because a retake cost a guest run; a scanner's alerts nobody read; a clean-up owed from the day before. The user's answer: why were these not fixed during the release. They were all fixable in the run; two belonged in a rebuild that was already under way. See "Nothing found is shipped open".
 - The screenshots of the main pass were read while the rebuild for the first defect was compiling. The second defect, found by that reading, missed the rebuild and was shipped.
 - A background command that waited for the guest run was stopped by Claude Code for low memory, and nothing was left to wake the session. Wait in the foreground.
-- A tool call was refused because a permission service was down; the turn ended there, at midnight, with the tag pushed and the published check not run. The session sat idle for seven hours, and the shutdown watchdog fired on a release that was not finished.
+- A tool call was refused because a permission service was down; the turn ended there, at midnight, with the tag pushed and the published check not run. The session sat idle for seven hours, and the shutdown watchdog fired on a release that was not finished. The machine had slept through those hours, and the watchdog fired as the user woke it; it now ends after such a sleep.
+- A resumed run found no watchdog running the morning after and started it again; the user cancelled it. The request ended when the machine went down.
 - The host had moved its sign-in to a gateway the day before. The run learned in the middle that there was no login to hand to the guest, that the error tracker's tools had dropped out, and at the end that the report could not be published. Each is a two-minute check in step 2.
 - The pass against the published package listed a case that needs an installation, and no install case. It failed with every check false, and cost one more guest run.
 - A release run stopped twice to ask whether to restart a build that Claude Code had stopped for low memory. The owner was away, and the answer is always yes: restart with less parallelism.

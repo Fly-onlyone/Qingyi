@@ -9,21 +9,32 @@
 # somebody at the machine can stop it by ending this script. The wait is inside
 # the call, so give the call a timeout well above it (300 seconds for the
 # default delay). A tool call ends after 600 seconds at most, hence the cap of
-# 540.
+# 540. The call comes back only after the machine has woken, which can be
+# hours later: its last line says when, and for how long it was asleep.
+#
+# Exit codes: 0 done (or, with -DryRun, would be done), 3 a Hyper-V guest is
+# not off, 4 another Claude Code session still works (only with
+# -WaitForOthers), 1 anything else.
 param(
     [Parameter(Mandatory)][ValidateSet("Sleep", "Hibernate")][string]$Action,
     # Never less than half a minute: the wait is the only way to stop it.
     [ValidateRange(30, 540)][int]$DelaySeconds = 120,
     # Why, in one short sentence, for the notice on the screen.
     [ValidateLength(1, 120)][string]$Reason = "The work is finished.",
+    # Refuse while another Claude Code session still works. Without it they are
+    # not looked at: a sleep only pauses them.
+    [switch]$WaitForOthers,
+    # The session that asks. It is not one of the "other sessions".
+    [string]$SessionId = $env:CLAUDE_CODE_SESSION_ID,
     # Say what would happen and change nothing.
     [switch]$DryRun
 )
 $ErrorActionPreference = "Stop"
+$config = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $HOME ".claude" }
 
-# Keep Assert-NoGuest the same as in the shutdown skill's power.ps1.
-# A guest that runs into a sleep is paused in the middle of a test. Starting,
-# saving and paused guests count too: only "Off" is safe.
+# ---- Keep these three functions the same as in the shutdown skill's power.ps1. ----
+# A guest that runs through a sleep or a shutdown is cut off in the middle of
+# its work. Starting, saving and paused guests count too: only "Off" is safe.
 function Assert-NoGuest {
     if (-not (Get-Command Get-VM -ErrorAction SilentlyContinue)) { return }
     # Get-VM fails without "Hyper-V Administrators" or with the Hyper-V service
@@ -36,6 +47,26 @@ function Assert-NoGuest {
     if ($busy) { throw "a Hyper-V guest is not off ($(($busy | ForEach-Object { "$($_.Name): $($_.State)" }) -join ', ')); stop it first" }
 }
 
+# Every running session's record: one file per session, written by Claude Code.
+function Get-LiveSession {
+    foreach ($file in Get-ChildItem (Join-Path $config "sessions") -Filter *.json -ErrorAction SilentlyContinue) {
+        try { $record = Get-Content $file.FullName -Raw | ConvertFrom-Json } catch { continue }
+        if ($record.pid -and (Get-Process -Id $record.pid -ErrorAction SilentlyContinue)) { $record }
+    }
+}
+
+# The other sessions that still work: in a turn ("busy"), or between two turns
+# with a background command running ("shell"). Sessions that a program started
+# (entry point "sdk-..."), such as memory observers and viewers, are helpers of
+# other tools: they are busy whenever a session is, and they do not count.
+function Get-BusyPeer {
+    param([string]$Except)
+    Get-LiveSession | Where-Object {
+        $_.sessionId -ne $Except -and $_.status -in "busy", "shell" -and "$($_.entrypoint)" -notlike "sdk*"
+    }
+}
+# ---- End of the shared functions. ----
+
 # Tell whoever sits at the machine. Windows shows nothing of its own before a
 # sleep or a hibernation.
 function Send-Notice {
@@ -44,40 +75,78 @@ function Send-Notice {
     if (Test-Path $msg) { & $msg * /TIME:$DelaySeconds $Text 2>$null }
 }
 
-Assert-NoGuest
-
+# What a guest or another session cannot change comes first: a watchdog starts
+# in spite of those two, and must still learn at once that hibernation is off.
 if ($Action -eq "Hibernate") {
     $power = Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Power" -ErrorAction SilentlyContinue
     # Without a value of its own the setting follows its default.
     $enabled = if ($null -ne $power.HibernateEnabled) { $power.HibernateEnabled } else { $power.HibernateEnabledDefault }
     if ($enabled -ne 1) {
-        throw "hibernation is turned off on this machine ('powercfg /hibernate on' from an elevated prompt turns it on); choose Sleep"
+        "refused: hibernation is turned off on this machine ('powercfg /hibernate on' from an elevated prompt turns it on); choose Sleep"
+        exit 1
     }
 }
 
+try { Assert-NoGuest } catch {
+    "refused: $($_.Exception.Message)"
+    exit 3
+}
+
+if ($WaitForOthers) {
+    $peers = @(Get-BusyPeer -Except $SessionId)
+    if ($peers) {
+        $names = ($peers | ForEach-Object { if ($_.name) { $_.name } else { $_.sessionId } }) -join ", "
+        "refused: another Claude Code session still works ($names)"
+        exit 4
+    }
+}
+
+$verb = if ($Action -eq "Hibernate") { "hibernate" } else { "sleep" }
 if ($DryRun) {
-    "dry run: would $($Action.ToLowerInvariant()) after $DelaySeconds seconds; nothing was changed"
+    "dry run: would $verb after $DelaySeconds seconds; nothing was changed"
     return
 }
 
-switch ($Action) {
-    "Hibernate" {
-        "hibernating in $DelaySeconds seconds; end this script to stop it"
-        Send-Notice "$Reason This computer hibernates in $DelaySeconds seconds."
-        Start-Sleep -Seconds $DelaySeconds
-        Assert-NoGuest
-        & shutdown.exe /h
-        if ($LASTEXITCODE -ne 0) { throw "shutdown.exe failed with $LASTEXITCODE" }
-    }
-    "Sleep" {
-        "going to sleep in $DelaySeconds seconds; end this script to stop it"
-        Send-Notice "$Reason This computer goes to sleep in $DelaySeconds seconds."
-        Start-Sleep -Seconds $DelaySeconds
-        Assert-NoGuest
-        # Not "rundll32 powrprof.dll,SetSuspendState": with hibernation turned
-        # on, that hibernates instead.
-        Add-Type -AssemblyName System.Windows.Forms
-        $asleep = [System.Windows.Forms.Application]::SetSuspendState([System.Windows.Forms.PowerState]::Suspend, $false, $false)
-        if (-not $asleep) { throw "Windows refused to sleep" }
-    }
+if ($Action -eq "Hibernate") {
+    "hibernating in $DelaySeconds seconds; end this script to stop it"
+    Send-Notice "$Reason This computer hibernates in $DelaySeconds seconds."
+} else {
+    "going to sleep in $DelaySeconds seconds; end this script to stop it"
+    Send-Notice "$Reason This computer goes to sleep in $DelaySeconds seconds."
 }
+$waitFrom = [DateTime]::UtcNow
+Start-Sleep -Seconds $DelaySeconds
+if (([DateTime]::UtcNow - $waitFrom).TotalSeconds -gt $DelaySeconds + 60) {
+    # The wait took far longer than asked: the machine slept in the middle of
+    # it. Once is enough.
+    "the machine was already asleep during the wait; it is not put to sleep again"
+    return
+}
+try { Assert-NoGuest } catch {
+    "refused: $($_.Exception.Message)"
+    exit 3
+}
+
+$from = [DateTime]::UtcNow
+if ($Action -eq "Hibernate") {
+    & shutdown.exe /h
+    if ($LASTEXITCODE -ne 0) { throw "shutdown.exe failed with $LASTEXITCODE" }
+    # shutdown.exe returns before the machine is down. Wait for the jump of the
+    # clock that the hibernation leaves.
+    $last = $from
+    $jumped = $false
+    while (-not $jumped -and ([DateTime]::UtcNow - $from).TotalSeconds -lt 180) {
+        Start-Sleep -Seconds 2
+        $now = [DateTime]::UtcNow
+        $jumped = ($now - $last).TotalSeconds -gt 30
+        $last = $now
+    }
+    if (-not $jumped) { throw "Windows did not hibernate within 3 minutes" }
+} else {
+    # Not "rundll32 powrprof.dll,SetSuspendState": with hibernation turned
+    # on, that hibernates instead. This call comes back when the machine wakes.
+    Add-Type -AssemblyName System.Windows.Forms
+    $asleep = [System.Windows.Forms.Application]::SetSuspendState([System.Windows.Forms.PowerState]::Suspend, $false, $false)
+    if (-not $asleep) { throw "Windows refused to sleep" }
+}
+"awake again at $([DateTime]::Now.ToString('yyyy-MM-dd HH:mm')), $([int][Math]::Round(([DateTime]::UtcNow - $from).TotalMinutes)) minutes after the machine went down"

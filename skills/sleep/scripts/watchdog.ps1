@@ -8,13 +8,14 @@
 #   pwsh -NoProfile -File <skill>/scripts/watchdog.ps1 -Stop
 #
 # -Start leaves a hidden process behind that looks at the session's record in
-# <config>/sessions every 20 seconds. Once the session has not been "busy" for
+# <config>/sessions every 20 seconds. Once the session has stopped for
 # -IdleMinutes in a row, or is no longer running, it calls power.ps1, which
 # warns on the screen and waits -DelaySeconds before it acts. Other sessions
-# are not waited for: sleep and hibernation only pause them.
+# are not waited for, unless -WaitForOthers says so: sleep and hibernation only
+# pause them.
 #
 # It cannot tell "finished" from "stopped to ask a question": both are a
-# session that is not busy. One watchdog at a time, shared with the shutdown
+# session that has stopped. One watchdog at a time, shared with the shutdown
 # skill's watchdog: both use the same state file, so -Status and -Stop here see
 # a shutdown watchdog too, and -Start replaces one. Windows only.
 param(
@@ -24,20 +25,35 @@ param(
     # Internal: the watching loop itself. -Start runs it in a process of its own.
     [switch]$Run,
     [ValidateSet("Sleep", "Hibernate")][string]$Action,
+    # Wait until no other Claude Code session works. For a session that watches
+    # other sessions: it is idle between their notices while they still work.
+    [switch]$WaitForOthers,
     # The session to watch. Default: the one that calls this script.
     [string]$SessionId = $env:CLAUDE_CODE_SESSION_ID,
-    # Longer than the longest pause between two tool calls is not needed: a
-    # session is "busy" for the whole of a turn, also while a tool runs.
+    # How long the session must have stopped. A turn that runs and a background
+    # command that runs both count as work, so the default covers them: do not
+    # raise it for a long build.
     [ValidateRange(1, 240)][int]$IdleMinutes = 10,
+    # How long after the session stopped the watchdog keeps waiting for what
+    # holds the action back (a background command, a guest, another session).
+    # Then it ends without acting, and the machine follows its own power plan.
+    [ValidateRange(2, 1440)][int]$GiveUpMinutes = 240,
     [ValidateRange(30, 540)][int]$DelaySeconds = 120,
     [ValidateLength(1, 120)][string]$Reason = "The Claude Code session stopped working.",
     # Pass -DryRun on to power.ps1: everything runs, nothing happens to the machine.
-    [switch]$DryRun
+    [switch]$DryRun,
+    # Internal, for tests: a pause between two looks that is longer than this
+    # means the machine was asleep.
+    [ValidateRange(1, 3600)][int]$GapSeconds = 120
 )
 $ErrorActionPreference = "Stop"
 
-# Keep the state file, the log and the functions down to Get-LiveSession the same
-# as in the shutdown skill's watchdog.ps1.
+if (($Start -or $Run) -and -not $Action) { throw "-Action is required: Sleep or Hibernate" }
+$actionName = $Action
+# What goes on unchanged to the loop's process and to power.ps1.
+$passOn = @(if ($Action) { "-Action", $Action }; if ($WaitForOthers) { "-WaitForOthers" })
+
+# ---- From here to the end: the same as in the shutdown skill's watchdog.ps1. ----
 $config = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $HOME ".claude" }
 $stateFile = Join-Path $config "qingyi-power-watchdog.json"
 $logFile = Join-Path $config "qingyi-power-watchdog.log"
@@ -78,10 +94,35 @@ function Get-LiveSession {
     }
 }
 
+# Ask Windows not to put the machine to sleep for lack of input while this
+# process lives. The display may still turn off. Without it, Windows sleeps an
+# idle machine soon after the session stops, before the watchdog has acted.
+function Enable-KeepAwake {
+    if (-not ("Qingyi.PowerRequest" -as [type])) {
+        Add-Type -Namespace Qingyi -Name PowerRequest -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);'
+    }
+    # ES_CONTINUOUS (0x80000000) and ES_SYSTEM_REQUIRED (0x00000001).
+    [void][Qingyi.PowerRequest]::SetThreadExecutionState([uint32]2147483649)
+}
+
+# Run power.ps1 as the watchdog was told to. Gives its lines; its exit code is
+# in $LASTEXITCODE: 0 done, 3 a guest is not off, 4 another session still works.
+function Invoke-Power {
+    param([switch]$Probe)
+    $arguments = @("-NoProfile", "-File", $power) + $passOn +
+        @("-DelaySeconds", $DelaySeconds, "-Reason", $Reason, "-SessionId", $SessionId)
+    if ($Probe -or $DryRun) { $arguments += "-DryRun" }
+    & pwsh @arguments 2>&1 | ForEach-Object { "$_".Trim() } | Where-Object { $_ }
+}
+
+function Clear-State {
+    Remove-Item $stateFile -Force -ErrorAction SilentlyContinue
+}
+
 if ($Status) {
     $state = Get-Watchdog
     if (-not $state) { "no watchdog is running"; return }
-    "watchdog running (process $($state.pid)): $($state.action) once session $($state.sessionId) has not been busy for $($state.idleMinutes) minutes$(if ($state.dryRun) { ' (dry run)' }); started $($state.startedAt)"
+    "watchdog running (process $($state.pid)): $($state.action) once session $($state.sessionId) has stopped for $($state.idleMinutes) minutes$(if ($state.dryRun) { ' (dry run)' }); started $($state.startedAt)"
     return
 }
 
@@ -90,30 +131,37 @@ if ($Stop) {
     return
 }
 
-if (-not $Action) { throw "-Action is required: Sleep or Hibernate" }
 if (-not $SessionId) { throw "no session to watch: pass -SessionId (CLAUDE_CODE_SESSION_ID is not set)" }
 
 if ($Start) {
-    # Fail now, in front of the session, not in an hour with nobody there:
-    # hibernation that is turned off, a guest that is running.
-    & pwsh -NoProfile -File $power -Action $Action -DelaySeconds $DelaySeconds -DryRun | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "power.ps1 refused '$Action'; run it with -DryRun to see why" }
+    if ($GiveUpMinutes -le $IdleMinutes) { throw "-GiveUpMinutes ($GiveUpMinutes) must be more than -IdleMinutes ($IdleMinutes)" }
+
+    # Fail now, in front of the session, not in an hour with nobody there,
+    # for what will not change by itself (hibernation that is turned off). A
+    # guest that runs now, or another session that works now, is no reason to
+    # put the start off: the loop waits for both.
+    $check = (Invoke-Power -Probe) -join " "
+    $refusal = $LASTEXITCODE
+    if ($refusal -notin 0, 3, 4) { throw "not started, power.ps1 would not run: $check" }
 
     [void](Clear-Watchdog)
-    $arguments = @("-NoProfile", "-File", "`"$PSCommandPath`"", "-Run", "-Action", $Action, "-SessionId", $SessionId,
-        "-IdleMinutes", $IdleMinutes, "-DelaySeconds", $DelaySeconds, "-Reason", "`"$($Reason.Replace('"', "'"))`"")
+    $arguments = @("-NoProfile", "-File", "`"$PSCommandPath`"", "-Run") + $passOn +
+        @("-SessionId", $SessionId, "-IdleMinutes", $IdleMinutes, "-GiveUpMinutes", $GiveUpMinutes,
+            "-GapSeconds", $GapSeconds, "-DelaySeconds", $DelaySeconds, "-Reason", "`"$($Reason.Replace('"', "'"))`"")
     if ($DryRun) { $arguments += "-DryRun" }
     $process = Start-Process pwsh -ArgumentList $arguments -WindowStyle Hidden -PassThru
     [ordered]@{
-        pid         = $process.Id
-        action      = $Action
-        sessionId   = $SessionId
-        idleMinutes = $IdleMinutes
-        dryRun      = [bool]$DryRun
-        startedAt   = [DateTime]::Now.ToString("yyyy-MM-dd HH:mm:ss")
+        pid           = $process.Id
+        action        = $actionName
+        sessionId     = $SessionId
+        idleMinutes   = $IdleMinutes
+        giveUpMinutes = $GiveUpMinutes
+        dryRun        = [bool]$DryRun
+        startedAt     = [DateTime]::Now.ToString("yyyy-MM-dd HH:mm:ss")
     } | ConvertTo-Json | Set-Content $stateFile
-    Add-LogEntry "started (process $($process.Id)): $Action once session $SessionId has not been busy for $IdleMinutes minutes$(if ($DryRun) { ' (dry run)' })"
-    "watchdog started (process $($process.Id)): $($Action.ToLowerInvariant()) once this session has not been busy for $IdleMinutes minutes. Stop it with -Stop. Log: $logFile"
+    Add-LogEntry "started (process $($process.Id)): $actionName once session $SessionId has stopped for $IdleMinutes minutes$(if ($DryRun) { ' (dry run)' })"
+    "watchdog started (process $($process.Id)): $($actionName.ToLowerInvariant()) once this session has stopped for $IdleMinutes minutes. It keeps the machine awake until then. Stop it with -Stop. Log: $logFile"
+    if ($refusal -ne 0) { "note: right now power.ps1 would refuse ($check). The watchdog waits for that to pass, up to $GiveUpMinutes minutes after the session stops." }
     return
 }
 
@@ -121,23 +169,84 @@ if (-not $Run) { throw "say what to do: -Start, -Stop or -Status" }
 
 # The loop. Its own clock, not the record's: the record's time stamp also moves
 # when the session only changes its name.
-$idleSince = $null
+$stoppedSince = $null   # the session is not in a turn: the time to give up runs
+$idleSince = $null      # and no background command runs: the time to act runs
+$lastPhase = $null
+$refused = $null        # what power.ps1 last refused for, to log it once
+$lastLook = [DateTime]::UtcNow
 while ($true) {
-    $mine = @(Get-LiveSession) | Where-Object { $_.sessionId -eq $SessionId } | Select-Object -First 1
-    if ($mine -and $mine.status -eq "busy") {
-        $idleSince = $null
-    } elseif (-not $idleSince) {
-        $idleSince = [DateTime]::UtcNow
-        Add-LogEntry "session is $(if ($mine) { $mine.status } else { 'not running' }); counting $IdleMinutes minutes"
+    Enable-KeepAwake
+    $now = [DateTime]::UtcNow
+    $pause = ($now - $lastLook).TotalSeconds
+    $lastLook = $now
+
+    # The loop stood still: the machine was asleep. Somebody put it to sleep,
+    # since this process keeps Windows from doing it for lack of input.
+    if ($pause -gt $GapSeconds) {
+        $asleep = [int][Math]::Round($pause / 60)
+        if ($idleSince) {
+            # The session had stopped already, and the machine has rested.
+            # Acting now would hit whoever woke it.
+            Add-LogEntry "the machine was asleep for $asleep minutes after the session stopped; the request is over, nothing was done"
+            Clear-State
+            return
+        }
+        Add-LogEntry "the machine was asleep for $asleep minutes while the session worked; still armed"
+        if ($stoppedSince) { $stoppedSince = $now }
     }
 
-    if ($idleSince -and ([DateTime]::UtcNow - $idleSince).TotalMinutes -ge $IdleMinutes) {
-        Add-LogEntry "running power.ps1 -Action $Action$(if ($DryRun) { ' -DryRun' })"
-        $powerArguments = @("-NoProfile", "-File", $power, "-Action", $Action, "-DelaySeconds", $DelaySeconds, "-Reason", $Reason)
-        if ($DryRun) { $powerArguments += "-DryRun" }
-        $output = & pwsh @powerArguments 2>&1 | Out-String
-        Add-LogEntry "power.ps1 ended with $LASTEXITCODE`: $($output.Trim())"
-        Remove-Item $stateFile -Force -ErrorAction SilentlyContinue
+    $mine = @(Get-LiveSession) | Where-Object { $_.sessionId -eq $SessionId } | Select-Object -First 1
+    $phase = if (-not $mine) { "not running" } else { "$($mine.status)" }
+    if ($phase -eq "busy") {
+        $stoppedSince = $null
+        $idleSince = $null
+        $refused = $null
+    } elseif ($phase -eq "shell") {
+        # Between two turns, with a background command of the session still
+        # running. That is work: the session goes on when the command ends.
+        $stoppedSince ??= $now
+        $idleSince = $null
+        if ($lastPhase -ne "shell") { Add-LogEntry "session waits for a background command; not counting" }
+    } else {
+        $stoppedSince ??= $now
+        if (-not $idleSince) {
+            $idleSince = $now
+            Add-LogEntry "session is $phase; counting $IdleMinutes minutes"
+        }
+    }
+    $lastPhase = $phase
+
+    if ($idleSince -and ($now - $idleSince).TotalMinutes -ge $IdleMinutes) {
+        # Ask first, with a dry run: a refusal for a guest or another session
+        # is waited out.
+        $answer = (Invoke-Power -Probe) -join " "
+        $code = $LASTEXITCODE
+        if ($code -eq 0) {
+            Add-LogEntry "running power.ps1$(if ($DryRun) { ' -DryRun' })"
+            Invoke-Power | ForEach-Object { Add-LogEntry "power.ps1: $_" }
+            $code = $LASTEXITCODE
+            if ($code -notin 3, 4) {
+                Add-LogEntry "power.ps1 ended with $code"
+                Clear-State
+                return
+            }
+            $answer = "refused at the last moment (exit code $code)"
+        }
+        if ($code -notin 3, 4) {
+            Add-LogEntry "power.ps1 would not run (exit code $code): $answer; nothing was done"
+            Clear-State
+            return
+        }
+        if ($answer -ne $refused) {
+            Add-LogEntry "not yet: $answer"
+            $refused = $answer
+        }
+    }
+
+    if ($stoppedSince -and ($now - $stoppedSince).TotalMinutes -ge $GiveUpMinutes) {
+        $why = if ($phase -eq "shell") { "a background command of the session still runs" } elseif ($refused) { $refused } else { "the session did not stay stopped for $IdleMinutes minutes" }
+        Add-LogEntry "gave up $GiveUpMinutes minutes after the session stopped: $why; nothing was done"
+        Clear-State
         return
     }
 
