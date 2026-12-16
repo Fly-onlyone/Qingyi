@@ -149,12 +149,23 @@ In this repository: `CLAUDE.md` still says "Last Synced Commit: `5ebe3f5` (2025-
 | A failed case is the app's until the rig is proven wrong | each failed case called a rig fault has a row in `review.md` with its proof |
 | The report names what found each finding | a "found by" column in the report's findings |
 | The window-state, data-state, error-path and second-copy cases | cases of those groups in the project's test script; messy data as a fixture |
+| Docs in the tagged commit (`ship-release` 8) | no docs commit about a release after its tag, other than the record of the published run, on the same day |
+| The docs check before the tag (`docs-check.ps1`) | at the tag, `docs-check.ps1 -Ref <tag>` lists nothing the run's docs table does not explain |
+| Pictures from the full pass | no picture of the guide is older than the code it shows at the tag; no "leftover" picture in the final message |
+| The docs table in the final message | the run's last message holds one row for each surface, with its commit and its check |
+
+`docs-check.ps1` at `v0.9.0` of CodeWiki, on 2026-12-15, to compare the next release with:
+one file that names 0.8.1 and not 0.9.0 (the README's status line), four lines that name an
+older version as the present one (three of them wrong: two "as in `0.6.x`" examples and
+`git tag v0.6.0`), six pictures 68 to 74 commits behind the app's code, one picture no page
+uses.
 
 `python <skill>/scripts/release_sessions.py reports --repo <repo> --since 2026-12-15` shows
 the files of rows 3 to 6.
 
 ## Owed after this review
 
-- `Get-GuestAppErrors`, `Set-GuestWindowSize` and `hunt.ps1` have run on the host only. The
-  guest "Tiny 11" needs 4096 MB, and 2000 MB was free.
+- The check after each case in `test-template.ps1` has not run in a real guest pass. Its
+  parts have: `Get-GuestAppErrors`, `Set-GuestWindowSize` and `hunt.ps1` passed 19 checks on
+  "Tiny 11" on 2026-12-16 (`clean-vm-test`, `references/hyperv-notes.md`).
 - CodeWiki has no hunt list, no messy fixture and no window-state case yet.

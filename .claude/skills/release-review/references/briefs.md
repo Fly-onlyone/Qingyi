@@ -148,6 +148,10 @@ B. Per release, from git log <previous>..<tag> --name-status: which surfaces cha
    agent would look. Check with git grep at the tag. Does the changelog entry name each?
    The README's feature list? Do the version and status lines name that version at the
    tag? Is there a release body, and does it match the changelog? Say where you sampled.
+   The plugin's check answers the version and picture questions for one tag in seconds, and
+   only reads: pwsh -NoProfile -File <plugin>/skills/ship-release/scripts/docs-check.ps1
+   -Repo <repo> -Version <version> -Ref <tag> -Pictures <folders> -App <code>. Read each
+   entry it lists before counting it: a line may name an old version for a reason.
 C. Docs repaired late: commits after a tag that fix docs about that release or an earlier
    one. For each: commit, date, which release, what was wrong, how many days late.
 D. Stale today, by spot check: the install section against the current package; the age of
