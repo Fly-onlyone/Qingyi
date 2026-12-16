@@ -1,6 +1,6 @@
 {
   "name": "qingyi",
-  "version": "6.7.0",
+  "version": "6.7.1",
   "description": "Enhanced /qingyi:project-init command, reusable skills (clean-vm-test, commit, commit-push, Sentry, merge-worktree, merge-worktree-no-commit, fetch-notion-tasks, remove-deadcode, rewrite-history, secure-browsing, setup-permission, ship-pr, ship-release, shutdown, sleep, temp-style-editor, tool-review, usage-review, watch-merge-worktree), and a hook that refuses commits and pull requests carrying Claude's co-author trailer.",
   "author": {
     "name": "Fly"
