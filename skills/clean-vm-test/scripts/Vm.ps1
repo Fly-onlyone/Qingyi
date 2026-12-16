@@ -54,7 +54,11 @@ function Initialize-Vm {
     if (-not (Get-Command Get-VM -ErrorAction SilentlyContinue)) {
         throw "the Hyper-V PowerShell module is missing; turn on the Windows feature 'Hyper-V'"
     }
-    $secret = ConvertTo-SecureString $Password -AsPlainText -Force
+    # A guest account may have no password; ConvertTo-SecureString refuses an
+    # empty text. Such a guest must also allow a blank password over
+    # PowerShell Direct: HKLM\SYSTEM\CurrentControlSet\Control\Lsa,
+    # LimitBlankPasswordUse = 0.
+    $secret = if ($Password) { ConvertTo-SecureString $Password -AsPlainText -Force } else { [securestring]::new() }
     $script:Vm = @{
         Name       = $Name
         User       = $User
