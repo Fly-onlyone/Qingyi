@@ -100,6 +100,25 @@ Not in the docs, measured:
   `Show-GuestWindow` returns. That position includes an unseen border of 8 pixels.
 - Much writing about Hyper-V says the host cannot move the guest's mouse. It can.
 
+## The newer helpers on a guest
+
+Measured on 2026-12-16: Windows 11, 1024x768, 3072 MB, an account with no password
+(`Initialize-Vm -Password ""`), 19 checks, 142 seconds with the restore.
+
+- `Set-GuestWindowSize`: Notepad took 800x600, and 640x480 from maximized, and kept its
+  place. Asked for 50x40 it came back as 332x202, the app's own minimum: compare what comes
+  back with what was asked for. With no window it throws.
+- After a resize the pointer stays where it was and can rest on a control of the smaller
+  window: the Close button's tooltip was in the picture. Move the pointer before the picture.
+- `Get-GuestAppErrors`, through the guest helper: the first look took the mark and reported
+  nothing; later looks gave only new whole lines, without the expected one; a wildcard found
+  a second log file; a program ended with `[Environment]::FailFast` was reported from the
+  event log 8 seconds later, and not under another program's name. The mark's time is the
+  guest's clock, which was 15 hours behind the host's.
+- `hunt.ps1`: about 6 seconds a step, each a process of its own. A failed action is written
+  down and still gets its picture. `-Private` keeps the action out of `steps.jsonl`, not out
+  of the picture: text typed into a field that shows it is on the screenshot.
+
 ## Screenshots and film
 
 Microsoft: the picture is "in raw RGB 565 format", at the width and height asked for.
@@ -156,7 +175,8 @@ first.
 - When it is short, tell the user what is using it and let them close programs. Trimming
   working sets (`EmptyWorkingSet` from `psapi.dll`) frees memory without closing
   anything, at the cost of a slow minute in those programs. Never close the user's
-  programs.
+  programs. Measured on a 16 GB host: from 0.9 GB free to 5.4 GB in under a minute, and
+  half of it was in use again ten minutes later. Trim right before the guest starts.
 
 ## Measuring the guest from the host
 

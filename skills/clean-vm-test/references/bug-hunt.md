@@ -101,7 +101,8 @@ endings, a byte-order mark and non-ASCII names.
 4. Messy data goes in with `Copy-ToGuest` inside a `-Do`. Keep it in the project, beside the
    test script, so that a case can use it later.
 5. A step whose action holds a login or a token gets `-Private`: the note is written down,
-   the action is not.
+   the action is not. The picture still shows the screen, so never type a secret into a
+   field that shows it.
 6. End with `pwsh scripts\vm\hunt.ps1 -Report <report folder> -Stop`.
 
 Keys, clicks and pictures cost almost nothing. A step that asks the guest something costs

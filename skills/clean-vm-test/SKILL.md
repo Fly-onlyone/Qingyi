@@ -176,10 +176,9 @@ This case has not yet run on a real guest. After its first run, write what happe
 The same goes for the bundled `scripts\test-template.ps1` and `Vm.ps1` as they are now: their
 waiting, timing and helper functions were proven in a project's rig that shares this code, and
 the template itself has not been run since the port. Run it on a few cases with `-Only` first.
-`Get-GuestAppErrors`, `Set-GuestWindowSize` and `hunt.ps1` are newer still: proven on the
-host only (the log reader under Windows PowerShell 5.1, the per-case check with the guest
-call replaced), not yet on a guest. After their first guest run, write what happened into
-`references/hyperv-notes.md`.
+`Get-GuestAppErrors`, `Set-GuestWindowSize` and `hunt.ps1` have run on a guest by themselves
+(`references/hyperv-notes.md`, "The newer helpers on a guest"). The template's check after
+each case has run only with the guest call replaced.
 
 ## Read to find defects
 

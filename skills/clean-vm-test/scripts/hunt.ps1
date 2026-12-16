@@ -26,7 +26,7 @@ param(
     # look only: the step then is the picture.
     [string]$Do = "",
     # Write the note but not the action into steps.jsonl: for a step whose
-    # action holds a login or a token.
+    # action holds a login or a token. The picture still shows the screen.
     [switch]$Private,
     # Seconds the screen may take to stand still before the picture.
     [int]$SettleSec = 4,
