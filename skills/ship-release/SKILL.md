@@ -7,7 +7,7 @@ description: This skill should be used when the user asks to "merge the worktree
 
 Land every open worktree on the main branch, prove the package, publish the release, check it, bring the docs up to date, and leave the machine in the power state the user asked for. The run takes hours and the user is often away for most of it, so every decision is settled before the first change.
 
-This skill holds the order, the decisions, and what went wrong before. The project holds its own facts: the checks, the version files, the package command, the workflows, the docs. It chains skills that already exist; load each when its step starts and follow it: `qingyi:commit`, `qingyi:clean-vm-test` when the project tests its package in a clean Windows guest, the watching method of `qingyi:watch-merge-worktree`, and `qingyi:sleep` or `qingyi:shutdown` for the power action at the end.
+This skill holds the order and the decisions; `references/went-wrong.md` holds what went wrong before. The project holds its own facts: the checks, the version files, the package command, the workflows, the docs. It chains skills that already exist; load each when its step starts and follow it: `qingyi:commit`, `qingyi:clean-vm-test` when the project tests its package in a clean Windows guest, the watching method of `qingyi:watch-merge-worktree`, and `qingyi:sleep` or `qingyi:shutdown` for the power action at the end.
 
 This skill's base directory (shown when the skill loads) is called `<skill>` below. The scripts it uses belong to the skills beside it: the session status script of `qingyi:watch-merge-worktree` at `<skill>/../watch-merge-worktree/scripts/session-status.ps1`, and the power scripts of `qingyi:sleep` at `<skill>/../sleep/scripts/power.ps1` and of `qingyi:shutdown` at `<skill>/../shutdown/scripts/power.ps1`.
 
@@ -18,6 +18,7 @@ This skill's base directory (shown when the skill loads) is called `<skill>` bel
 1. Look for a release section in the project's instructions: `AGENTS.md`, `CLAUDE.md`, `RELEASING.md`, `CONTRIBUTING.md`.
 2. Find each fact it does not state in the repository, as the reference says. Change nothing yet.
 3. Facts found this way go to the user in step 3, with the decisions. Offer to write them as a "Releasing" section into the project's instructions, so the next run reads them.
+4. Read `references/went-wrong.md`: what earlier runs met, by step. Some of its traps are named by no step: a repository in a synced folder, a shared build lock, an audit that fails on a new advisory.
 
 ## 2. Find the state (change nothing)
 
@@ -201,34 +202,8 @@ pwsh -NoProfile -File <skill>/../sleep/scripts/power.ps1 -Action <Sleep|Hibernat
 pwsh -NoProfile -File <skill>/../shutdown/scripts/power.ps1 -Reason "The release run finished."
 ```
 
-## What went wrong before
-
-- A session waiting for the user's approval looked "busy" for an hour, and one session stopped at a usage limit in the middle of a wait. Read each session's last message; keep the work-state list current.
-- A README's way to install needed git, which a clean Windows does not have. A documented command is tested as written, on the guest, before it is believed.
-- A package built before the version bump replaced the previous version's package of the same name. Keep the published one in a folder of its own.
-- Two sessions that build share the build tool's lock on its output folder (cargo's on `target/`); a check that seems to hang is waiting for the other.
-- A sync client (Proton Drive, OneDrive, Dropbox) that syncs the repository renamed `.git/HEAD`, `config`, `index`, the branch refs and working files to conflict copies ("<name> (# Name clash …)"), and git no longer knew the repository. When the repository is in a synced folder: at the start of every session, `git status` must work and no file outside the build output may carry the client's conflict mark. Look again a minute after a merge. Before long work, put the unpushed commits out of the folder's reach: a bundle outside the synced folder, and, when the user agrees, a backup branch at the remote.
-- The same conflict copies inside the build output stop the compiler (rustc: "required to be available in rlib format"). Clean the build output and build again.
-- A 16 GB host ran out of memory with a 4096 MB guest beside the builds, and Claude Code stopped the guest run; a smaller guest held. Never build a release while the guest runs. A run stopped for memory is started again at once (see "Memory and stopped work").
-- A session that ends without its "done" message leaves its branch as the only word: read it, run the checks on it, and take over what it still owed.
-- A dependency audit (`cargo deny`, `npm audit`) can fail on an advisory published the same day, with no change in the repository. Follow the project's rule for it, or ask.
-- Removing a worktree can be refused by the permission rules. Leave it and give the user the commands.
-- A release was tagged with five things handed back to the user as "open": an error report a real client could cause, filed as "the test made it"; a tooltip over a menu's first row, filed as "low"; four doc pictures left in the old look because a retake cost a guest run; a scanner's alerts nobody read; a clean-up owed from the day before. The user's answer: why were these not fixed during the release. They were all fixable in the run; two belonged in a rebuild that was already under way. See "Nothing found is shipped open".
-- The screenshots of the main pass were read while the rebuild for the first defect was compiling. The second defect, found by that reading, missed the rebuild and was shipped.
-- A background command that waited for the guest run was stopped by Claude Code for low memory, and nothing was left to wake the session. Wait in the foreground.
-- A tool call was refused because a permission service was down; the turn ended there, at midnight, with the tag pushed and the published check not run. The session sat idle for seven hours, and the shutdown watchdog fired on a release that was not finished. The machine had slept through those hours, and the watchdog fired as the user woke it; it now ends after such a sleep.
-- A resumed run found no watchdog running the morning after and started it again; the user cancelled it. The request ended when the machine went down.
-- The host had moved its sign-in to a gateway the day before. The run learned in the middle that there was no login to hand to the guest, that the error tracker's tools had dropped out, and at the end that the report could not be published. Each is a two-minute check in step 2.
-- The pass against the published package listed a case that needs an installation, and no install case. It failed with every check false, and cost one more guest run.
-- A release run stopped twice to ask whether to restart a build that Claude Code had stopped for low memory. The owner was away, and the answer is always yes: restart with less parallelism.
-- Twelve releases of one project shipped 31 bugs past the guest test. 22 were in behavior no case tried (messy data, a narrow window, an odd order of input), 4 passed a check that was too weak, 5 needed what the clean guest lacks, and none was traced to a case a pass had left out. More passes of the same cases would have found none of them: two full passes of one release, 3.5 hours, found no defect of the app. See "The passes" and "Bugs that got out".
-- A fix for a line-ending bug was released half done, and a third release followed within hours. Its new case read a summary line that the broken version printed too. A new case runs on the previous package first, and must fail there.
-- A failed tray case was called a fault of the rig. Two days later the same case failed again, and it was the app.
-- A reader flagged selected text in two pictures as a possible problem. After the context was compacted it had become a "minor rig note". It was a defect two releases old. Possible problems are kept in `logs\review.md`, not in the conversation.
-- The defects of the app in one release's run came from the pictures of the small-screen pass; the seven failed script checks of its full pass were all faults of the rig. Read the pictures of every profile with the same care.
-- One project's release notes were right in all twelve releases, and the docs around them were not: the README named the previous version as the current one at three tags, the roadmap and the guide were written after the tag, pictures in the old look were listed as leftovers, a guide to merge was left to the user. Nothing checked them. See step 8.
-
 ## Additional Resources
 
 - **`references/release-facts.md`**: the facts a release needs, where to find each, the docs of a release by surface, and a model "Releasing" section for a project's instructions.
+- **`references/went-wrong.md`**: what went wrong in earlier runs, by step (step 1 reads it). A new failure gets its entry there.
 - **`scripts/docs-check.ps1`**: lists what the docs still owe (step 8). It only reads; `-Ref <tag>` checks a published release.
