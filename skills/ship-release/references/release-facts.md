@@ -23,11 +23,38 @@ repository as shown, and confirm what was found with the user before the first c
 | Guest passes: the machine profile of the full pass; the smoke set; the `-Only` list of each area of the app, for the pre-pass and for reruns after a fix; the cases of the second profile; which suites run only when their code changed; the cases of the published-package pass; the shared code (paths) where a fix gets the full pass again | the instructions; the switches and case lists of the test script |
 | Hunt list, and the messy data the cases and the hunt use | `scripts/vm/hunt-list.md` and the fixtures beside the test script; none yet: the run builds the list from the release history |
 | Where bugs of a shipped version show up | the error tracker's project and how to filter it by version; the issue list; the work-state list |
-| Docs to update for a release | `CHANGELOG.md`, `ROADMAP.md`, `README.md` status lines, the agent instructions, generated docs |
+| Docs of a release: each surface, when it changes, how it is checked | the table "The docs of a release" below |
 | Clean-up after a release | the instructions; `scripts/clean*` |
 | Traps of this project or machine | the instructions; the memory notes |
 
 A fact that cannot be found is a question for the user, asked with the decisions.
+
+## The docs of a release
+
+One fact for each surface the project has. "When" is one of three:
+
+- **In the tagged commit**: committed before the tag. This is the rule for every surface.
+- **After the tag**: what is only true then, written in the same run, before the final message.
+- **Live on push**: a site that publishes from the main branch shows a page as soon as it is
+  pushed, so the page is right in the pushed commit and is opened once after the push.
+
+| Surface | What a release changes | When | How it is checked |
+|---|---|---|---|
+| Changelog, or the highlights that head the release notes | a line for each change a user meets | in the tagged commit | each row of the docs list has its line |
+| Text that names the version: a README status line, badges, install and `git tag` examples, "as in `1.2.0`" | the new version | in the tagged commit, with the bump when the file is one of the version files | `docs-check.ps1`, lists 1 and 2 |
+| README features and usage | the new or changed feature | in the tagged commit | the docs list |
+| Agent instructions (`AGENTS.md`, `CLAUDE.md`) | the rule a later agent needs for the new parts, in the place of the one it replaces | in the tagged commit | the paths and switches it names exist |
+| User guide and its pictures | the pages of what changed; pictures from the candidate build, taken in the full pass | in the tagged commit; live on push when a site publishes it | `docs-check.ps1` lists a picture committed before the last commit to the code it shows, and one no page uses; the page opened after the push |
+| Generated docs (a wiki, an API reference) | regenerated after the last code commit | in the tagged commit | `docs-check.ps1 -Generated` |
+| Roadmap or status page | what is now built and verified | in the tagged commit | the docs list |
+| The record of the release: the tag's commit, the date, the pass against the published package | written once the release is out | after the tag | no text left that says "not tagged yet" |
+
+Find the surfaces in what earlier releases touched: `git log --stat v<the one before>..v<previous>
+-- '*.md'`, and the docs commits of the days after each tag, which were the late ones. The
+switches of `docs-check.ps1` are facts too: the picture folders, the code the pictures show,
+the generated folders and their code, and the docs that name old versions by design. The
+script says which list it left out for want of a switch; a project that has pictures or
+generated docs gives the switch.
 
 ## A model "Releasing" section
 
@@ -58,6 +85,13 @@ Offer a section like this for the project's instructions file, filled with what 
   `scripts\vm\fixtures\` (CRLF and mixed line endings, non-ASCII names, a repository of real size).
 - Bugs of a shipped version: the error tracker's project `myapp`, filtered by release; the
   issues labelled `bug`.
-- Docs: `CHANGELOG.md`, the status line in `README.md`, `AGENTS.md` for new parts.
+- Docs, in the tagged commit: `CHANGELOG.md`; the status line and the `git tag` example in
+  `README.md`; `AGENTS.md` for new parts; the guide in `docs\guide\` with its pictures in
+  `docs\guide\assets\`, which the full pass takes with `-GuideShots`; the API reference in
+  `docs\api\`, written by `pwsh scripts\gen-docs.ps1` after the last code commit; what is now
+  built, in `ROADMAP.md`. After the tag: the release's row in `ROADMAP.md` (tag, date, the
+  published-package pass). The guide's site publishes from `main` on push.
+  Check: `docs-check.ps1 -Version <version> -Pictures docs/guide/assets -App crates/app
+  -Generated docs/api -Code crates -History CHANGELOG.md`.
 - Clean-up: `pwsh scripts\clean.ps1`.
 ```
