@@ -100,12 +100,16 @@ function Enable-KeepAwake {
 }
 
 # Run power.ps1 as the watchdog was told to. Gives its lines; its exit code is
-# in $LASTEXITCODE: 0 done, 3 a guest is not off, 4 another session still works.
+# in $LASTEXITCODE: 0 done, 10 a guest is not off, 11 another session still
+# works, 12 the watched session worked again during the wait and the action was
+# called off. -Probe only asks, with a dry run that returns at once; without it
+# the call goes through the wait, also in a dry run.
 function Invoke-Power {
     param([switch]$Probe)
     $arguments = @("-NoProfile", "-File", $power) + $passOn +
         @("-DelaySeconds", $DelaySeconds, "-Reason", $Reason, "-SessionId", $SessionId)
     if ($Probe -or $DryRun) { $arguments += "-DryRun" }
+    if (-not $Probe) { $arguments += "-StopWhenBusy" }
     & pwsh @arguments 2>&1 | ForEach-Object { "$_".Trim() } | Where-Object { $_ }
 }
 
@@ -136,7 +140,7 @@ if ($Start) {
     # put the start off: the loop waits for both.
     $check = (Invoke-Power -Probe) -join " "
     $refusal = $LASTEXITCODE
-    if ($refusal -notin 0, 3, 4) { throw "not started, power.ps1 would not run: $check" }
+    if ($refusal -notin 0, 10, 11) { throw "not started, power.ps1 would not run: $check" }
 
     [void](Clear-Watchdog)
     $arguments = @("-NoProfile", "-File", "`"$PSCommandPath`"", "-Run") + $passOn +
@@ -155,6 +159,7 @@ if ($Start) {
     } | ConvertTo-Json | Set-Content $stateFile
     Add-LogEntry "started (process $($process.Id)): $actionName once session $SessionId has stopped for $IdleMinutes minutes$(if ($DryRun) { ' (dry run)' })"
     "watchdog started (process $($process.Id)): $($actionName.ToLowerInvariant()) once this session has stopped for $IdleMinutes minutes. It keeps the machine awake until then. Stop it with -Stop. Log: $logFile"
+    "A question or a permission prompt left open counts as stopped: $IdleMinutes minutes later the action starts. A turn of this session during its wait of $DelaySeconds seconds calls it off."
     if ($refusal -ne 0) { "note: right now power.ps1 would refuse ($check). The watchdog waits for that to pass, up to $GiveUpMinutes minutes after the session stops." }
     return
 }
@@ -219,22 +224,33 @@ while ($true) {
             Add-LogEntry "running power.ps1$(if ($DryRun) { ' -DryRun' })"
             Invoke-Power | ForEach-Object { Add-LogEntry "power.ps1: $_" }
             $code = $LASTEXITCODE
-            if ($code -notin 3, 4) {
-                Add-LogEntry "power.ps1 ended with $code"
+            if ($code -eq 12) {
+                # Somebody answered or typed during the wait. The request
+                # stands: watch on, and count again when the session stops.
+                Add-LogEntry "the session works again: the action was called off; still armed"
+                $idleSince = $null
+                $refused = $null
+            } elseif ($code -notin 10, 11) {
+                # 0x40010004: Windows ended power.ps1 as the machine went down.
+                Add-LogEntry $(if ($code -eq 1073807364) { "power.ps1 was ended by Windows as the machine went down" } else { "power.ps1 ended with $code" })
                 Clear-State
                 return
+            } else {
+                $answer = "refused at the last moment (exit code $code)"
             }
-            $answer = "refused at the last moment (exit code $code)"
         }
-        if ($code -notin 3, 4) {
+        if ($code -in 10, 11) {
+            if ($answer -ne $refused) {
+                Add-LogEntry "not yet: $answer"
+                $refused = $answer
+            }
+        } elseif ($code -ne 12) {
             Add-LogEntry "power.ps1 would not run (exit code $code): $answer; nothing was done"
             Clear-State
             return
         }
-        if ($answer -ne $refused) {
-            Add-LogEntry "not yet: $answer"
-            $refused = $answer
-        }
+        # The calls took their time; that pause is not a sleep of the machine.
+        $lastLook = [DateTime]::UtcNow
     }
 
     if ($stoppedSince -and ($now - $stoppedSince).TotalMinutes -ge $GiveUpMinutes) {

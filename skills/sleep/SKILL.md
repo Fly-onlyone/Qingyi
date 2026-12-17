@@ -69,8 +69,8 @@ pwsh -NoProfile -File <skill>/scripts/power.ps1 -Action <Sleep|Hibernate>
 
 - It waits 120 seconds first (`-DelaySeconds`, 30 to 540, so that the wait fits in a tool call) and puts a notice on the screen. The user at the machine stops it by ending the script.
 - `-Reason "<one short sentence>"` is shown in the notice.
-- It refuses while a Hyper-V guest is not off (exit code 3), and refuses `Hibernate` when hibernation is turned off on the machine.
-- `-WaitForOthers` makes it refuse while another Claude Code session still works (exit code 4); it names the sessions. Wait for them. Never leave a session out to get past the refusal. When nobody is there to wait, start the watchdog with `-WaitForOthers` and end the turn: it waits for them.
+- It refuses while a Hyper-V guest is not off (exit code 10), and refuses `Hibernate` when hibernation is turned off on the machine.
+- `-WaitForOthers` makes it refuse while another Claude Code session still works (exit code 11); it names the sessions. Wait for them. Never leave a session out to get past the refusal. When nobody is there to wait, start the watchdog with `-WaitForOthers` and end the turn: it waits for them.
 - `-DryRun` shows what it would do and changes nothing. Use it to test, and at the start of long work to learn early that hibernation is off.
 - The call comes back only after the machine has woken, which can be hours later. The tool then reports a timeout, or a command that was moved to the background. That is the sleep, not a failure; the script's last line says when the machine woke.
 
@@ -102,7 +102,8 @@ Its log is `qingyi-power-watchdog.log` in the Claude Code config folder (`~/.cla
 
 What to know about it:
 
-- **It cannot tell "finished" from "stopped to ask".** Both are a session that has stopped. So do not end a turn with a question while it runs: decide, write the decision down, and go on. When a question cannot be avoided, tell the user in the same message that the machine will sleep in ten minutes unless they answer.
+- **It cannot tell "finished" from "stopped to ask".** A question left open and a permission prompt left open count as stopped, like a finished turn: ten minutes later the wait before the action starts. So do not end a turn with a question while it runs: decide, write the decision down, and go on. When a question cannot be avoided, tell the user in the same message that the machine will sleep in ten minutes unless they answer. Never tell them that it waits for their answer.
+- **Work that starts again calls the action off.** When the session is in a turn again during the watchdog's wait (the user answered or typed), the watchdog drops the action and goes on watching. That holds for the watchdog's action only: a wait that the session started itself as its last step is stopped by ending the script.
 - **The user typing in the session makes it busy again** and the count starts over. It does not stop the watchdog.
 - **It keeps the machine awake while it is armed.** Windows puts an idle machine to sleep soon after a session stops, which freezes the watchdog before it has acted. The display may still turn off.
 - **A sleep after the session stopped ends it.** When somebody puts the machine to sleep in that time, the watchdog finds out at the wake, does nothing, and ends: the request is over. A sleep in the middle of the work changes nothing; time asleep is never counted.
@@ -111,7 +112,7 @@ What to know about it:
 - **Sleep suits it better than a shutdown.** A session cut off at a usage limit often has unfinished work; sleep keeps the session and its open programs.
 - **Tell the user it is armed**, in one line, with how to stop it.
 - **Stop it** (`-Stop`) when the user takes the request back, and before running `power.ps1` directly at the end.
-- **Check it after a long break**: `-Status` at the start of a resumed session. A watchdog from an earlier request that no longer stands is stopped. One that is gone is not started again (section 1).
+- **Check it after a long break**: `-Status` at the start of a resumed session. A watchdog from an earlier request that no longer stands is stopped. One that is gone is not started again (section 1). When the log shows that the watchdog acted while the session was away, tell the user in one line what it did and when: they may not know why the machine went down.
 
 ## 7. Taking it back
 
@@ -126,7 +127,7 @@ Do all that apply, then tell the user in one line that nothing is armed any more
 
 - `rundll32 powrprof.dll,SetSuspendState` hibernated a machine that was meant to sleep, because hibernation was turned on. `power.ps1` uses the call that sleeps.
 - A Hyper-V guest was still running when the host went to sleep, and its test was paused in the middle. `power.ps1` refuses while a guest is not off.
-- A session waiting for the user's approval of a tool call looked "busy" for an hour. The watchdog does not act while that lasts. Do not rely on it to end a session that waits for a permission prompt.
+- A session asked the user a question with the shutdown watchdog armed, and wrote in it that an open question does not count as stopped. It does. Ten minutes later the countdown started, in the middle of a release, and the user's answer 18 seconds after that could not stop it. An answer now calls the action off.
 - A session reached the usage limit in the middle of the work and was cut off; the power action the user asked for never ran. A last step cannot run in a session that no longer runs: use the watchdog.
 - Three times the watchdog acted seconds after the user woke the machine. The session had stopped at night, Windows put the idle machine to sleep within half a minute, and the hours asleep counted as time stopped. The watchdog now keeps the machine awake until it has acted, and ends when it finds that the machine slept.
 - A session started the watchdog again the morning after, because `-Status` said none was running. Another did it from a work-state note that was two days old. The user cancelled both. A request is over after the machine went down (section 1).

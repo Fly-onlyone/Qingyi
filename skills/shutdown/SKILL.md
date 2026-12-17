@@ -66,10 +66,10 @@ pwsh -NoProfile -File <skill>/scripts/power.ps1
 ```
 
 - It starts a Windows countdown of 120 seconds (`-DelaySeconds`, 30 to 540) with a notice on the screen. The user at the machine stops it with `shutdown /a`.
-- It stays for the countdown and keeps the machine awake through it. The call normally never comes back: the machine goes down first.
+- It stays for the countdown and keeps the machine awake through it. The call normally never comes back: the machine goes down first. An exit code the tool shows at that moment (4, for one) is Windows ending the script, not a refusal.
 - `-Reason "<one short sentence>"` is shown in the notice.
-- It refuses while a Hyper-V guest is not off (exit code 3).
-- It refuses while another Claude Code session still works: in a turn, or waiting for a background command of its own (exit code 4). It names the sessions. Helper sessions of other tools (memory observers, viewers) do not count. Never leave a session out to get past the refusal. When nobody is there to answer, start the watchdog (section 6) and end the turn: it waits for them.
+- It refuses while a Hyper-V guest is not off (exit code 10).
+- It refuses while another Claude Code session still works: in a turn, or waiting for a background command of its own (exit code 11). It names the sessions. Helper sessions of other tools (memory observers, viewers) do not count. Never leave a session out to get past the refusal. When nobody is there to answer, start the watchdog (section 6) and end the turn: it waits for them.
 - `-DryRun` shows what it would do and changes nothing. Use it to test.
 
 When a watchdog is running, stop it first (section 6), so that it does not start a second countdown.
@@ -99,7 +99,8 @@ Its log is `qingyi-power-watchdog.log` in the Claude Code config folder (`~/.cla
 
 What to know about it:
 
-- **It cannot tell "finished" from "stopped to ask".** Both are a session that has stopped. So do not end a turn with a question while it runs: decide, write the decision down, and go on. When a question cannot be avoided, tell the user in the same message that the machine will shut down in ten minutes unless they answer.
+- **It cannot tell "finished" from "stopped to ask".** A question left open and a permission prompt left open count as stopped, like a finished turn: ten minutes later the countdown starts. So do not end a turn with a question while it runs: decide, write the decision down, and go on. When a question cannot be avoided, tell the user in the same message that the machine will shut down in ten minutes unless they answer. Never tell them that it waits for their answer.
+- **Work that starts again calls the action off.** When the session is in a turn again during the watchdog's countdown (the user answered or typed), the watchdog stops the countdown and goes on watching. That holds for the watchdog's action only: a countdown that the session started itself as its last step is stopped with `shutdown /a`.
 - **The user typing in the session makes it busy again** and the count starts over. It does not stop the watchdog.
 - **It keeps the machine awake while it is armed.** Windows puts an idle machine to sleep soon after a session stops, which freezes the watchdog before it has acted. The display may still turn off.
 - **A sleep after the session stopped ends it.** When somebody puts the machine to sleep in that time, the watchdog finds out at the wake, does nothing, and ends: the request is over. A sleep in the middle of the work changes nothing; time asleep is never counted.
@@ -108,7 +109,7 @@ What to know about it:
 - **A session cut off at a usage limit often has unfinished work**, and a shutdown loses what is not saved. Offer `qingyi:sleep` for this case (section 2).
 - **Tell the user it is armed**, in one line, with how to stop it.
 - **Stop it** (`-Stop`) when the user takes the request back, and before running `power.ps1` directly at the end.
-- **Check it after a long break**: `-Status` at the start of a resumed session. A watchdog from an earlier request that no longer stands is stopped. One that is gone is not started again (section 1).
+- **Check it after a long break**: `-Status` at the start of a resumed session. A watchdog from an earlier request that no longer stands is stopped. One that is gone is not started again (section 1). When the log shows that the watchdog acted while the session was away, tell the user in one line what it did and when: they may not know why the machine went down.
 
 ## 7. Taking it back
 
@@ -123,7 +124,7 @@ Do all that apply, then tell the user in one line that nothing is armed any more
 
 - The user asked to "turn off the computer after you finished or ran out of usage". The session reached the usage limit in the middle of the work and was cut off; nothing turned the machine off. A last step cannot run in a session that no longer runs: use the watchdog.
 - The user later said "continue, no need to shutdown this time". A shutdown that had been scheduled was still counting down and had to be stopped with `shutdown /a`. Undo everything that is armed as soon as the request is taken back.
-- A session waiting for the user's approval of a tool call looked "busy" for an hour. The watchdog does not act while that lasts. Do not rely on it to end a session that waits for a permission prompt.
+- A session asked the user a question with the watchdog armed, and wrote in it that an open question does not count as stopped. It does. Ten minutes later the countdown started, in the middle of a release; the user's answer came 18 seconds after that and could not stop it, and the machine went down under a guest run. After the resume the session read the cause in the log and did not tell the user. An answer now calls the countdown off, and the session says what the watchdog did.
 - Three times the watchdog started the countdown seconds after the user woke the machine, with a release unfinished. The session had stopped at night, Windows put the idle machine to sleep within half a minute, and the hours asleep counted as time stopped. The watchdog now keeps the machine awake until it has acted, and ends when it finds that the machine slept.
 - A session started the watchdog again the morning after, because `-Status` said none was running. Another did it from a work-state note that was two days old. The user's answers: "cancel shutdown", "i'm not telling you to shutdown, cancel it". A request is over after the machine went down (section 1).
 - A session shut down fifteen seconds after its run stopped, without a look at the other sessions; another left sessions out of its status list first. The check is in `power.ps1` now.
