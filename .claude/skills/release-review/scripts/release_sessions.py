@@ -47,7 +47,14 @@ def typed(entry):
     if entry.get("type") == "attachment":
         queued = entry.get("attachment") or {}
         if queued.get("type") == "queued_command" and (queued.get("origin") or {}).get("kind") == "human":
-            return (queued.get("prompt") or "").strip() or None
+            prompt = queued.get("prompt") or ""
+            # With a picture attached, the prompt is a list of blocks, not a text.
+            if isinstance(prompt, list):
+                parts = [block for block in prompt if isinstance(block, dict)]
+                images = sum(1 for block in parts if block.get("type") == "image")
+                prompt = "\n".join(block.get("text", "") for block in parts if block.get("type") == "text")
+                prompt = prompt.strip() + (f" [+{images} image]" if images else "")
+            return str(prompt).strip() or None
         return None
     if entry.get("type") != "user":
         return None
