@@ -1,7 +1,8 @@
-# Baseline: the review of 2026-12-15
+# Baseline: the reviews of 2026-12-15 and 2026-12-18
 
-The first review. The next one compares with these numbers, and checks the rules listed at
-the end against the runs made after this date.
+The first review is below. The second, of one release, is the last section. The next one
+starts from 2026-12-18 (`find --since 2026-12-18`), compares with both, and checks the rules
+of both tables against the runs made after that date.
 
 ## What was reviewed
 
@@ -163,9 +164,57 @@ uses.
 `python <skill>/scripts/release_sessions.py reports --repo <repo> --since 2026-12-15` shows
 the files of rows 3 to 6.
 
+## The review of 2026-12-18: CodeWiki 0.9.1
+
+One session (2026-12-16 12:49 to 12-17 19:35 UTC, skills of 6.7.1), one release: `v0.9.1` on
+`3c41f53`. One release proves little.
+
+**What 0.9.0 let through.** The owner met three, and none had a case: search showed no notes
+(12-15, "why no note result of test even though there're many test note in wiki", `678d0f6`),
+the settings help text stacked its lines (12-16, `60f3b32`), os error 1224 on note submits
+(Sentry, 12-14, `837d646`). The history shows about 15 groups of fixes; by commit message: no
+case 9, weak check 3, looks only 2, tidy data 1, machine profile 1, not in the guest 1.
+Nothing was reported against 0.9.1 in its first day.
+
+| Rule of 12-15 | Followed | What it gave |
+|---|---|---|
+| A case that fails on the previous package | yes: VM1, SK1, SS1 failed on 0.9.0 first | the three bugs the owner met have cases |
+| Hunt list, a separate hunter | yes, once: 62 steps in 22 minutes, on the second of five builds | 17 rows, 12 fixes |
+| Readers, `review.md`, closed by a probe | yes; 0 open rows at the tag | about 20 defects, most of them already in 0.9.0 |
+| A failed case is the app's until the rig is proven wrong | yes | about 25 faults of the rig told apart; KY1 was the app's |
+| Picture comparison | in three of five full passes | no defect by itself; it ordered the reading |
+| One full pass | no: five (87, 81, 107, 106, 100 minutes) | nothing |
+| A look at the log after every case | not in CodeWiki's rig (one check per run, ER9) | no result named `-errors` |
+| Docs in the tagged commit | partly: README right at the tag; roadmap entry, guide and 28 pictures after it | a right status line |
+| The docs check before the tag | run; its 31 pictures set aside for a reason the skill did not allow | the check counted from the wrong commit |
+| The docs table | two columns, no commit, no check | nothing |
+| The check before the tag | not determined: no written list in what the run said | not determined |
+
+Time: 30 h 41 min of wall time. 8 h 54 min of it the machine was off (the shutdown watchdog,
+see `power-review`), about 8 h were the five full passes, and the package was built six times
+(71 to 14 minutes).
+
+**Rules added on 2026-12-18, and how each shows in a run**
+
+| Rule (where) | It was followed when |
+|---|---|
+| One fix round, then a selected run; a second full pass only for the shared code; a third needs a written reason (`ship-release` 7, "The passes") | at most two report folders of a release hold a full pass; a third has its reason in what the run said |
+| The hunt before any fix, and ten minutes more on the fixed build | two `hunt\steps.jsonl` of a release, the first older than the first fix commit |
+| Later runs read the changed pictures, not all again | `shots-diff.md` in the full pass and in the run after the fix round |
+| The release's own roadmap or changelog entry in the tagged commit (`ship-release` 8) | at the tag, the entry names the version |
+| A project rule that puts a doc after the tag moves only the merge | the doc's commits are older than the tag; its merge is the same day |
+| `docs-check.ps1 -PictureBuild` | the run names the build; the list holds only commits after it |
+| The docs table has four columns | Surface, What changed, Commit, How it was checked in the last message |
+| A memory shortage is the run's to solve (`free-memory`; `Start-Guest` makes room) | no question about memory in `asked`; `memory:` lines in `run.log`; an `M0` note when the guest started smaller |
+
+`docs-check.ps1` at CodeWiki's `HEAD` on 2026-12-18 (guide merged): 31 pictures, 20 commits
+behind; with `-PictureBuild 638653d~1`, the build of the last full pass, one commit behind.
+
 ## Owed after this review
 
-- The check after each case in `test-template.ps1` has not run in a real guest pass. Its
-  parts have: `Get-GuestAppErrors`, `Set-GuestWindowSize` and `hunt.ps1` passed 19 checks on
-  "Tiny 11" on 2026-12-16 (`clean-vm-test`, `references/hyperv-notes.md`).
-- CodeWiki has no hunt list, no messy fixture and no window-state case yet.
+- The check after each case in `test-template.ps1` has not run in a real guest pass, nor
+  have its `-MemoryMb` and `M0` lines. `Start-Guest`'s way through a memory shortage ran on
+  "Tiny 11" on 2026-12-18 (`clean-vm-test`, `references/hyperv-notes.md`, "Memory").
+- CodeWiki has a hunt list now, and 17 new cases. It has no messy fixture, no case at 125%
+  or 150% scaling, and no look at the log after each case.
+- The `hotspots:` start view of 0.9.1 is in neither its guide nor its README.
