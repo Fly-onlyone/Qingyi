@@ -79,7 +79,7 @@ foreach ($line in $lines) {
     }
     if (-not $open) { continue }
     $open.Lines.Add($line)
-    if ($line.Text -match "^stopped|^power\.ps1 ended|^gave up|the request is over|would not run") {
+    if ($line.Text -match "^stopped|^power\.ps1 ended|^power\.ps1 was ended|^gave up|the request is over|would not run") {
         $open.End = $line.Time
         $open.Outcome = $line.Text
         $open = $null
@@ -130,14 +130,21 @@ foreach ($span in $spans) {
     $until = $end.AddMinutes(5)
     $inside = @($sleeps | Where-Object { $_.From -ge $span.Start -and $_.From -le $until })
     foreach ($sleep in $inside) { "   machine slept $($sleep.From.ToString($stamp)) -> $($sleep.To.ToString($stamp)) ($($sleep.Minutes) min; reason: $($sleep.Reason); woke by: $($sleep.Wake))" }
-    @($downs | Where-Object { $_.Time -ge $span.Start -and $_.Time -le $until }) | ForEach-Object {
-        "   machine $($_.Kind) $($_.Time.ToString($stamp)) by $($_.By): $(if ($_.BySkill) { 'the skill: ' + $_.Notice } elseif ($_.Notice) { $_.Notice } else { 'no notice (the user or another program)' })"
+    foreach ($down in @($downs | Where-Object { $_.Time -ge $span.Start -and $_.Time -le $until })) {
+        "   machine $($down.Kind) $($down.Time.ToString($stamp)) by $($down.By): $(if ($down.BySkill) { 'the skill: ' + $down.Notice } elseif ($down.Notice) { $down.Notice } else { 'no notice (the user or another program)' })"
+        if ($down.BySkill -and ($sleeps | Where-Object { $_.From -ge $down.Time -and ($_.From - $down.Time).TotalMinutes -le 10 })) { $flags += "THE MACHINE SLEPT INSIDE THE SHUTDOWN COUNTDOWN" }
     }
-    # The fault of before 6.5.0: the action came as the machine woke.
     foreach ($action in @($span.Lines | Where-Object { $_.Text -like "running power.ps1*" })) {
+        # The fault of before 6.5.0: the action came as the machine woke.
         $wake = $sleeps | Where-Object { $_.To -le $action.Time -and ($action.Time - $_.To).TotalSeconds -le 180 } | Select-Object -First 1
         if ($wake) { $flags += "ACTION $([int]($action.Time - $wake.To).TotalSeconds) s AFTER A WAKE ($($wake.Minutes) min asleep)" }
+        # The fault of 16 Dec: the session had asked the user something, and
+        # the action ran on the open question.
+        $count = $span.Lines | Where-Object { $_.Time -le $action.Time -and $_.Text -match "^session is (.+); counting" } | Select-Object -Last 1
+        if ($count -and $count.Text -like "session is waiting;*") { $flags += "ACTION ON AN OPEN QUESTION (the session waited for the user from $($count.Time.ToString('HH:mm:ss')))" }
     }
+    $calledOff = @($span.Lines | Where-Object { $_.Text -like "*the action was called off*" }).Count
+    if ($calledOff) { $flags += "ACTION CALLED OFF $calledOff TIME(S): THE SESSION WORKED AGAIN" }
     if ($inside | Where-Object { $_.Reason -eq "System Idle" }) { $flags += "WINDOWS IDLE SLEEP WHILE ARMED (the keep-awake did not hold)" }
     if (@($span.Lines | Where-Object { $_.Text -like "gave up*" })) { $flags += "GAVE UP" }
     if ($flags) { "   FLAGS: $($flags -join '; ')" }

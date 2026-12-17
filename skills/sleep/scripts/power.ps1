@@ -12,9 +12,10 @@
 # 540. The call comes back only after the machine has woken, which can be
 # hours later: its last line says when, and for how long it was asleep.
 #
-# Exit codes: 0 done (or, with -DryRun, would be done), 3 a Hyper-V guest is
-# not off, 4 another Claude Code session still works (only with
-# -WaitForOthers), 1 anything else.
+# Exit codes: 0 done (or, with -DryRun, would be done), 10 a Hyper-V guest is
+# not off, 11 another Claude Code session still works (only with
+# -WaitForOthers), 12 called off because the session works again
+# (-StopWhenBusy), 1 anything else.
 param(
     [Parameter(Mandatory)][ValidateSet("Sleep", "Hibernate")][string]$Action,
     # Never less than half a minute: the wait is the only way to stop it.
@@ -26,13 +27,17 @@ param(
     [switch]$WaitForOthers,
     # The session that asks. It is not one of the "other sessions".
     [string]$SessionId = $env:CLAUDE_CODE_SESSION_ID,
+    # For a watchdog, which acts for a session that had stopped: call the
+    # action off when that session is in a turn again during the wait (exit
+    # code 12). With it, a dry run goes through the wait too.
+    [switch]$StopWhenBusy,
     # Say what would happen and change nothing.
     [switch]$DryRun
 )
 $ErrorActionPreference = "Stop"
 $config = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $HOME ".claude" }
 
-# ---- Keep these three functions the same as in the shutdown skill's power.ps1. ----
+# ---- Keep these functions the same as in the shutdown skill's power.ps1. ----
 # A guest that runs through a sleep or a shutdown is cut off in the middle of
 # its work. Starting, saving and paused guests count too: only "Off" is safe.
 function Assert-NoGuest {
@@ -65,6 +70,13 @@ function Get-BusyPeer {
         $_.sessionId -ne $Except -and $_.status -in "busy", "shell" -and "$($_.entrypoint)" -notlike "sdk*"
     }
 }
+
+# Whether a session is in a turn again. A watchdog acts for a session that had
+# stopped; a turn of it during the wait means that somebody is back.
+function Test-SessionBusy {
+    param([string]$Id)
+    [bool](Get-LiveSession | Where-Object { $_.sessionId -eq $Id -and $_.status -eq "busy" })
+}
 # ---- End of the shared functions. ----
 
 # Tell whoever sits at the machine. Windows shows nothing of its own before a
@@ -89,7 +101,7 @@ if ($Action -eq "Hibernate") {
 
 try { Assert-NoGuest } catch {
     "refused: $($_.Exception.Message)"
-    exit 3
+    exit 10
 }
 
 if ($WaitForOthers) {
@@ -97,17 +109,19 @@ if ($WaitForOthers) {
     if ($peers) {
         $names = ($peers | ForEach-Object { if ($_.name) { $_.name } else { $_.sessionId } }) -join ", "
         "refused: another Claude Code session still works ($names)"
-        exit 4
+        exit 11
     }
 }
 
 $verb = if ($Action -eq "Hibernate") { "hibernate" } else { "sleep" }
-if ($DryRun) {
+if ($DryRun -and -not $StopWhenBusy) {
     "dry run: would $verb after $DelaySeconds seconds; nothing was changed"
     return
 }
 
-if ($Action -eq "Hibernate") {
+if ($DryRun) {
+    "dry run: the wait of $DelaySeconds seconds would start now"
+} elseif ($Action -eq "Hibernate") {
     "hibernating in $DelaySeconds seconds; end this script to stop it"
     Send-Notice "$Reason This computer hibernates in $DelaySeconds seconds."
 } else {
@@ -115,16 +129,28 @@ if ($Action -eq "Hibernate") {
     Send-Notice "$Reason This computer goes to sleep in $DelaySeconds seconds."
 }
 $waitFrom = [DateTime]::UtcNow
-Start-Sleep -Seconds $DelaySeconds
+$until = $waitFrom.AddSeconds($DelaySeconds)
+while ([DateTime]::UtcNow -lt $until) {
+    Start-Sleep -Seconds 2
+    if ($StopWhenBusy -and (Test-SessionBusy -Id $SessionId)) {
+        # The user answered or typed: the work goes on.
+        "stopped: the session works again, so the $verb was called off$(if ($DryRun) { ' (dry run)' })"
+        exit 12
+    }
+}
 if (([DateTime]::UtcNow - $waitFrom).TotalSeconds -gt $DelaySeconds + 60) {
     # The wait took far longer than asked: the machine slept in the middle of
     # it. Once is enough.
     "the machine was already asleep during the wait; it is not put to sleep again"
     return
 }
+if ($DryRun) {
+    "dry run: would $verb now; nothing was changed"
+    return
+}
 try { Assert-NoGuest } catch {
     "refused: $($_.Exception.Message)"
-    exit 3
+    exit 10
 }
 
 $from = [DateTime]::UtcNow

@@ -68,13 +68,23 @@ These were found on 2026-12-15 and fixed in 6.5.0. For each, say with evidence w
 | 8 | The sleep call's result was read as a failure | the transcript: what the session wrote after the wake |
 | 9 | A power step was improvised in `ship-pr` or `watch-merge-worktree` | the transcript: the report was not written before the action, or the commands differ from the skill's |
 
-Also look at what the fix added, which only real use can prove:
+These were found by the review of 2026-12-18 and fixed after it:
+
+| # | Fault | Came back when |
+|---|---|---|
+| 10 | A session left a question open with the watchdog armed, told the user that the question does not count as stopped, and the machine shut down in the middle of a release | flag `ACTION ON AN OPEN QUESTION`. Read the question in the transcript: did it say that the machine acts in ten minutes? |
+| 11 | The user's answer during the countdown could not stop it | an answer or a typed line during the wait with no "the action was called off; still armed" in the log. The flag `ACTION CALLED OFF` marks the times it worked |
+| 12 | After the resume the session did not tell the user that the watchdog had acted | the transcript: the first messages after the resume |
+| 13 | "Exit code 4" at the shutdown was read as a refusal | the transcript: what the session did with the exit code. Refusals are 10 and 11 now |
+
+Also look at what the fixes added, which only real use can prove:
 
 - A span that ended with `GAVE UP`: was the reason real (a guest left on, a session that never stopped), and was 240 minutes the right time to wait?
 - A log line "session waits for a background command; not counting": check in that session's transcript that a background command was running then. The fix assumes that the status `shell` in a session's record means that, from the logs alone. One counter-example is a finding.
 - "not yet: refused: another Claude Code session still works (…)": were the named sessions real work, or helpers of another tool that should not count?
 - A span flagged `ENDED WITHOUT A LOG LINE`: the machine went down while it was armed. Who did it, and did the user want the action or not?
-- The first real sleep, hibernation and shutdown after the fix: the paths past `-DryRun` were never run in its tests. Did `power.ps1` print its last line ("awake again at …"), and did the shutdown countdown run to its end?
+- The first real sleep and hibernation after the fix: the paths past `-DryRun` were never run in its tests. Did `power.ps1` print its last line ("awake again at …")? The shutdown countdown ran to its end twice (16 and 18 Dec).
+- The first real call-off: a log line "the action was called off; still armed". Did `shutdown /a` really stop the countdown (no shutdown in the event log at that time), and did the watchdog act later when the session stopped again?
 
 ## 4. Report, then propose
 
@@ -91,3 +101,4 @@ Add one line to the table below when the review is done and the user has seen it
 | Date | Period | Version | Result |
 |---|---|---|---|
 | 2026-12-15 | 2026-11-19 to 2026-12-15 | 6.4.0 | 5 uses worked, 9 faults found; fixed in 6.5.0 |
+| 2026-12-18 | 2026-12-15 to 2026-12-18 | 6.5.0 to 6.7.1 | 1 session, 2 uses: one worked, one shut down on an open question. None of the 9 faults came back (2 had no occasion); 4 new faults (10 to 13) found and fixed |

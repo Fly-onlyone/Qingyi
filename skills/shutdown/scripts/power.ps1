@@ -12,8 +12,10 @@
 # the default delay). A tool call ends after 600 seconds at most, hence the cap
 # of 540.
 #
-# Exit codes: 0 the countdown runs (or, with -DryRun, would run), 3 a Hyper-V
-# guest is not off, 4 another Claude Code session still works, 1 anything else.
+# Exit codes: 0 the countdown runs (or, with -DryRun, would run), 10 a Hyper-V
+# guest is not off, 11 another Claude Code session still works, 12 called off
+# because the session works again (-StopWhenBusy), 1 anything else. Not 3 or 4:
+# a process that Windows ends at the shutdown can show up as one of those.
 param(
     # Never less than half a minute: the countdown is the only way to stop it.
     [ValidateRange(30, 540)][int]$DelaySeconds = 120,
@@ -21,13 +23,17 @@ param(
     [ValidateLength(1, 120)][string]$Reason = "The work is finished.",
     # The session that asks. It is not one of the "other sessions".
     [string]$SessionId = $env:CLAUDE_CODE_SESSION_ID,
+    # For a watchdog, which acts for a session that had stopped: call the
+    # action off when that session is in a turn again during the wait (exit
+    # code 12). With it, a dry run goes through the wait too.
+    [switch]$StopWhenBusy,
     # Say what would happen and change nothing.
     [switch]$DryRun
 )
 $ErrorActionPreference = "Stop"
 $config = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $HOME ".claude" }
 
-# ---- Keep these three functions the same as in the sleep skill's power.ps1. ----
+# ---- Keep these functions the same as in the sleep skill's power.ps1. ----
 # A guest that runs through a sleep or a shutdown is cut off in the middle of
 # its work. Starting, saving and paused guests count too: only "Off" is safe.
 function Assert-NoGuest {
@@ -60,6 +66,13 @@ function Get-BusyPeer {
         $_.sessionId -ne $Except -and $_.status -in "busy", "shell" -and "$($_.entrypoint)" -notlike "sdk*"
     }
 }
+
+# Whether a session is in a turn again. A watchdog acts for a session that had
+# stopped; a turn of it during the wait means that somebody is back.
+function Test-SessionBusy {
+    param([string]$Id)
+    [bool](Get-LiveSession | Where-Object { $_.sessionId -eq $Id -and $_.status -eq "busy" })
+}
 # ---- End of the shared functions. ----
 
 # Keep this one the same as in both watchdog.ps1.
@@ -79,7 +92,7 @@ $Reason = $Reason.Replace('"', "'")
 
 try { Assert-NoGuest } catch {
     "refused: $($_.Exception.Message)"
-    exit 3
+    exit 10
 }
 
 # A shutdown ends every other session too, with what it has not saved.
@@ -87,23 +100,42 @@ $peers = @(Get-BusyPeer -Except $SessionId)
 if ($peers) {
     $names = ($peers | ForEach-Object { if ($_.name) { $_.name } else { $_.sessionId } }) -join ", "
     "refused: another Claude Code session still works ($names); a shutdown would end it"
-    exit 4
+    exit 11
 }
 
-if ($DryRun) {
+if ($DryRun -and -not $StopWhenBusy) {
     "dry run: would shut down after $DelaySeconds seconds; nothing was changed"
     return
 }
 
-# Windows counts down itself and shows the notice. With a delay it closes every
-# open program without asking: unsaved work is lost.
-& shutdown.exe /s /t $DelaySeconds /c "$Reason 'shutdown /a' stops this."
-if ($LASTEXITCODE -ne 0) { throw "shutdown.exe failed with $LASTEXITCODE" }
-"shutting down in $DelaySeconds seconds; 'shutdown /a' stops it"
+if ($DryRun) {
+    "dry run: the countdown of $DelaySeconds seconds would start now"
+} else {
+    # Windows counts down itself and shows the notice. With a delay it closes
+    # every open program without asking: unsaved work is lost.
+    & shutdown.exe /s /t $DelaySeconds /c "$Reason 'shutdown /a' stops this."
+    if ($LASTEXITCODE -ne 0) { throw "shutdown.exe failed with $LASTEXITCODE" }
+    "shutting down in $DelaySeconds seconds; 'shutdown /a' stops it"
+}
 
 # Stay for the countdown. Once this call returns, the session is idle, and
 # Windows may put an idle machine to sleep in the middle of the countdown; the
 # shutdown would then hit whoever wakes it.
 Enable-KeepAwake
-Start-Sleep -Seconds ($DelaySeconds + 15)
+$until = [DateTime]::UtcNow.AddSeconds($DelaySeconds)
+while ([DateTime]::UtcNow -lt $until) {
+    Start-Sleep -Seconds 2
+    if ($StopWhenBusy -and (Test-SessionBusy -Id $SessionId)) {
+        # The user answered or typed: the work goes on, and nobody may be
+        # looking at the notice any more.
+        if (-not $DryRun) { & shutdown.exe /a 2>&1 | Out-Null }
+        "stopped: the session works again, so the countdown was called off$(if ($DryRun) { ' (dry run)' })"
+        exit 12
+    }
+}
+if ($DryRun) {
+    "dry run: would have shut down now; nothing was changed"
+    return
+}
+Start-Sleep -Seconds 15
 "the countdown is over and the machine is still on: it was stopped with 'shutdown /a'"
