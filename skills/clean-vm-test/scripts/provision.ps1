@@ -63,10 +63,12 @@ $disk = Join-Path (Get-VMHost).VirtualHardDiskPath "$VmName.vhdx"
 $existing = Get-VM -Name $VmName -ErrorAction SilentlyContinue
 
 # Hyper-V gives a guest all of its memory when it starts and refuses to start
-# it otherwise. Better to know before ten minutes of copying.
-$freeMb = [int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024)
+# it otherwise. Better to know before ten minutes of copying, so the room is
+# made now; Start-Guest makes it again at the start, and keeps trying. Nothing
+# is lost when it gives up: -Resume starts the install in the VM made here.
+$freeMb = Request-HostMemory -NeedMb $MemoryMb
 if ($freeMb -lt $MemoryMb) {
-    throw "the host has $freeMb MB of memory free and the guest needs $MemoryMb MB; close programs or pass a smaller -MemoryMb"
+    Write-Warning "the host has $freeMb MB of memory available after trimming working sets and the guest needs $MemoryMb MB; going on, the start tries again"
 }
 
 if ($Resume) {

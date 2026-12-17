@@ -26,6 +26,9 @@
 #                        the guest's thumbnail), Wait-GuestProcessGone
 #   timing               Initialize-Timing, Write-Timing, Measure-Step and
 #                        Write-TimingSummary: logs\timing.jsonl, logs\timing.md
+#   host memory          Start-Guest makes the room a guest needs by itself:
+#                        Request-HostMemory, Clear-HostWorkingSet,
+#                        Set-GuestMemory; it never closes a program
 #
 # Microsoft's pages for these interfaces:
 #   PowerShell Direct    https://learn.microsoft.com/windows-server/virtualization/hyper-v/powershell-direct
@@ -1124,6 +1127,181 @@ function Invoke-GuestScriptByTask {
     $result
 }
 
+# ------------------------------------------------------------ host memory
+# Hyper-V takes a guest's whole startup memory when the guest starts, and
+# refuses the start when the host cannot give it (0x800705AA, after about ten
+# seconds, with nothing left behind). The host is somebody's working machine
+# and is usually full, so Start-Guest makes the room itself, in the order of
+# references\hyperv-notes.md ("Memory"). Nothing here closes a program and
+# nothing asks anybody.
+#   EmptyWorkingSet      https://learn.microsoft.com/windows/win32/api/psapi/nf-psapi-emptyworkingset
+#   "available" memory   https://learn.microsoft.com/windows/win32/api/psapi/ns-psapi-performance_information
+#   startup memory       https://learn.microsoft.com/windows-server/virtualization/hyper-v/dynamic-memory
+
+# Never trimmed: Windows itself, the sound engine (a trim is heard), the virus
+# scanner, and Hyper-V with its guests.
+$script:HostMemoryLeave = "System", "Idle", "Registry", "Memory Compression", "Secure System", "smss", "csrss",
+    "wininit", "winlogon", "services", "lsass", "dwm", "audiodg", "MsMpEng", "vmms", "vmcompute", "vmwp", "vmmem", "vmmemWSL"
+# Wanted on top of the guest's memory before the first try, so that a start
+# that would only just fit is not the first thing tried.
+$script:HostMemoryReserveMb = 256
+
+# What the host can hand out, in MB. Available is free, zeroed and standby
+# pages: what Windows gives away without writing to disk first, and what a
+# guest's start can use. Modified pages count only once they are written out.
+function Get-HostMemory {
+    try {
+        $m = Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory -ErrorAction Stop
+        [pscustomobject]@{
+            AvailableMb   = [int]$m.AvailableMBytes
+            FreeMb        = [int]($m.FreeAndZeroPageListBytes / 1MB)
+            StandbyMb     = [int](($m.StandbyCacheCoreBytes + $m.StandbyCacheNormalPriorityBytes + $m.StandbyCacheReserveBytes) / 1MB)
+            ModifiedMb    = [int]($m.ModifiedPageListBytes / 1MB)
+            # What the programs were promised, against memory plus page file.
+            CommitMb      = [int]($m.CommittedBytes / 1MB)
+            CommitLimitMb = [int]($m.CommitLimit / 1MB)
+        }
+    } catch {
+        # A host's performance counters can be broken. These are the same numbers.
+        $os = Get-CimInstance Win32_OperatingSystem
+        [pscustomobject]@{
+            AvailableMb   = [int]($os.FreePhysicalMemory / 1KB)
+            FreeMb = $null; StandbyMb = $null; ModifiedMb = $null
+            CommitMb      = [int](($os.TotalVirtualMemorySize - $os.FreeVirtualMemory) / 1KB)
+            CommitLimitMb = [int]($os.TotalVirtualMemorySize / 1KB)
+        }
+    }
+}
+
+# Who holds the memory, largest first: programs by the memory that is theirs
+# alone (what closing one would give back; a working set says little after a
+# trim), and the other running guests.
+function Get-HostMemoryUser {
+    param([int]$Top = 6)
+    $own = if ($script:Vm) { $script:Vm.Name }
+    $programs = Get-Process | Where-Object { $_.ProcessName -notin "System", "Idle", "Registry", "Memory Compression", "Secure System" } |
+        Group-Object ProcessName | ForEach-Object {
+            [pscustomobject]@{ Name = $_.Name; Count = $_.Count; Mb = [int](($_.Group | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB) }
+        }
+    # No Hyper-V, or no right to read it: then there is no guest to name.
+    $guests = try {
+        Get-VM -ErrorAction Stop | Where-Object { $_.State -eq "Running" -and $_.Name -ne $own } | ForEach-Object {
+            [pscustomobject]@{ Name = "guest '$($_.Name)'"; Count = 1; Mb = [int]($_.MemoryAssigned / 1MB) }
+        }
+    } catch { @() }
+    @($programs) + @($guests) | Sort-Object Mb -Descending | Select-Object -First $Top
+}
+
+function Initialize-HostMemory {
+    if ("VmTest.HostMemory" -as [type]) { return }
+    Add-Type -Namespace VmTest -Name HostMemory -MemberDefinition @'
+[DllImport("kernel32.dll", SetLastError = true)] public static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+[DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr handle);
+[DllImport("psapi.dll", SetLastError = true)] public static extern bool EmptyWorkingSet(IntPtr process);
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+'@
+}
+
+# Take the pages of the running programs out of their working sets. Nothing is
+# closed and nothing is lost: Windows keeps the pages and gives them back when
+# the program touches them, which makes that program slow for a moment. The
+# gain is gone within minutes (half of it after ten, measured), so call this
+# right before the memory is needed and not in a loop. Returns how many
+# processes were trimmed and the available memory before and after.
+function Clear-HostWorkingSet {
+    param(
+        # Smaller working sets stay: they give little.
+        [int]$MinMb = 50,
+        # Also trim the program whose window is in front. Without it that
+        # program keeps its pages: somebody may be typing in it.
+        [switch]$IncludeForeground,
+        # Stop waiting once this much is available. 0: until the number stops rising.
+        [int]$NeedMb = 0,
+        [int]$SettleSec = 30
+    )
+    Initialize-HostMemory
+    $leave = [System.Collections.Generic.HashSet[string]]::new([string[]]$script:HostMemoryLeave, [System.StringComparer]::OrdinalIgnoreCase)
+    $front = $null
+    if (-not $IncludeForeground) {
+        # Reading which window is in front changes nothing on the screen.
+        $frontId = [uint32]0
+        [void][VmTest.HostMemory]::GetWindowThreadProcessId([VmTest.HostMemory]::GetForegroundWindow(), [ref]$frontId)
+        $front = (Get-Process -Id $frontId -ErrorAction SilentlyContinue).ProcessName
+        if ($front) { [void]$leave.Add($front) }
+    }
+    $before = (Get-HostMemory).AvailableMb
+    $trimmed = 0
+    foreach ($process in Get-Process) {
+        if ($process.WorkingSet64 -lt $MinMb * 1MB -or $process.Id -eq $PID -or $leave.Contains($process.ProcessName)) { continue }
+        # PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION. A protected
+        # process, or one of another account, does not open: it is left.
+        $handle = [VmTest.HostMemory]::OpenProcess(0x1100, $false, $process.Id)
+        if ($handle -eq [IntPtr]::Zero) { continue }
+        try {
+            if ([VmTest.HostMemory]::EmptyWorkingSet($handle)) { $trimmed++ }
+        } finally {
+            [void][VmTest.HostMemory]::CloseHandle($handle)
+        }
+    }
+    # Changed pages are written to the page file before they count as available.
+    $deadline = (Get-Date).AddSeconds($SettleSec)
+    $now = $before
+    $best = $before
+    $flat = 0
+    while ($flat -lt 2 -and (Get-Date) -lt $deadline) {
+        Start-Sleep -Seconds 2
+        $now = (Get-HostMemory).AvailableMb
+        if ($NeedMb -gt 0 -and $now -ge $NeedMb) { break }
+        if ($now -gt $best + 50) { $best = $now; $flat = 0 } else { $flat++ }
+    }
+    [pscustomobject]@{ Trimmed = $trimmed; BeforeMb = $before; AfterMb = $now; Left = $front }
+}
+
+# Make room for -NeedMb and return what is available then. Nothing when it is
+# there; else a trim that leaves the program in front alone; else a trim of
+# that one too.
+function Request-HostMemory {
+    param([Parameter(Mandatory)][int]$NeedMb)
+    $have = (Get-HostMemory).AvailableMb
+    if ($have -ge $NeedMb) { return $have }
+    Write-Information "memory: $have MB available, $NeedMb MB wanted; trimming working sets, the program in front left alone" -InformationAction Continue
+    $have = (Clear-HostWorkingSet -NeedMb $NeedMb).AfterMb
+    if ($have -ge $NeedMb) { return $have }
+    Write-Information "memory: $have MB available; trimming the program in front too" -InformationAction Continue
+    (Clear-HostWorkingSet -IncludeForeground -NeedMb $NeedMb).AfterMb
+}
+
+# The VM's memory settings in MB, read past the Hyper-V module: for some
+# seconds after a checkpoint restore, Get-VMMemory still shows the values from
+# before it. A restore brings the checkpoint's values back.
+function Get-GuestMemory {
+    $id = (Get-VM -Name $script:Vm.Name).Id
+    $m = Get-CimInstance -Namespace $script:VirtualizationNamespace -ClassName Msvm_MemorySettingData -Filter "InstanceID like 'Microsoft:$id%'" |
+        Select-Object -First 1
+    if (-not $m) { throw "no memory settings found for the virtual machine '$($script:Vm.Name)'" }
+    [pscustomobject]@{
+        StartupMb = [int]$m.VirtualQuantity; MinimumMb = [int]$m.Reservation; MaximumMb = [long]$m.Limit
+        Dynamic   = [bool]$m.DynamicMemoryEnabled
+    }
+}
+
+# Set what the guest starts with; the VM must be off. With dynamic memory the
+# guest may grow to -MaximumMb once it runs (0: the maximum the VM has); with
+# fixed memory the startup is all it gets. Do it after Restore-Guest: a
+# restore puts the checkpoint's values back.
+function Set-GuestMemory {
+    param([Parameter(Mandatory)][int]$StartupMb, [long]$MaximumMb = 0)
+    $now = Get-GuestMemory
+    if (-not $now.Dynamic) {
+        Set-VMMemory -VMName $script:Vm.Name -StartupBytes ($StartupMb * 1MB)
+        return
+    }
+    $maximum = [math]::Max($(if ($MaximumMb -gt 0) { $MaximumMb } else { $now.MaximumMb }), [long]$StartupMb)
+    Set-VMMemory -VMName $script:Vm.Name -StartupBytes ($StartupMb * 1MB) `
+        -MinimumBytes ([math]::Min($now.MinimumMb, $StartupMb) * 1MB) -MaximumBytes ($maximum * 1MB)
+}
+
 # ------------------------------------------------------------ power
 
 # Wait until the guest user is logged in at the desktop and commands answer.
@@ -1163,10 +1341,83 @@ function Wait-VmState {
     $false
 }
 
+# Start the VM. When the host cannot give the guest its memory, make the room
+# and try again, each step only when the one before did not do: trim working
+# sets with the program in front left alone, trim that one too, start with
+# less (down to -MinMemoryMb), and keep trying for -WaitMin minutes. Throws
+# when all of that failed, and names who holds the memory. What happened is in
+# $script:Vm.Memory (AskedMb, StartedMb, Tries) and in the run's output.
 function Start-Guest {
+    param(
+        # Memory the guest starts with, in MB, and the most it may take from
+        # the host. 0: what the VM has.
+        [int]$MemoryMb = 0,
+        # The least it may start with when the host stays short. 0: never
+        # less than asked. A later call without it keeps the last value.
+        [int]$MinMemoryMb = 0,
+        # How long to keep trying at the end, for memory that a build or
+        # another guest gives back by itself.
+        [int]$WaitMin = 10
+    )
     $script:Vm.Devices = $null
     Clear-GuestLinks
-    if ((Get-VmState) -ne "Running") { Start-VM -Name $script:Vm.Name }
+    $state = Get-VmState
+    if ($state -eq "Running") { return }
+    $name = $script:Vm.Name
+    # Only a VM that is off takes new settings; a saved one starts with the
+    # memory it was saved with.
+    $off = $state -eq "Off"
+    if ($off -and $MemoryMb -gt 0) { Set-GuestMemory -StartupMb $MemoryMb -MaximumMb $MemoryMb }
+    $asked = (Get-GuestMemory).StartupMb
+    if (-not $PSBoundParameters.ContainsKey("MinMemoryMb") -and $script:Vm.Memory) { $MinMemoryMb = $script:Vm.Memory.MinMb }
+    $floor = if ($off -and $MinMemoryMb -gt 0 -and $MinMemoryMb -lt $asked) { $MinMemoryMb } else { $asked }
+    $memory = @{ AskedMb = $asked; StartedMb = $null; MinMb = $MinMemoryMb; Tries = 0 }
+    $script:Vm.Memory = $memory
+    $reserve = $script:HostMemoryReserveMb
+    $attempt = {
+        param([int]$Mb)
+        $memory.Tries++
+        try {
+            Start-VM -Name $name -ErrorAction Stop
+            $memory.StartedMb = $Mb
+            $true
+        } catch {
+            # Anything but "no memory" is not for this ladder.
+            if ("$($_.Exception.Message)" -notmatch "0x800705AA|0x8007000E") { throw }
+            Write-Information "memory: no start with $Mb MB ($((Get-HostMemory).AvailableMb) MB available afterwards)" -InformationAction Continue
+            $false
+        }
+    }
+
+    # 1. As asked; trimmed first when the host is short.
+    Request-HostMemory -NeedMb ($asked + $reserve) | Out-Null
+    if (& $attempt $asked) { return }
+    # 2. The failed start made Windows free memory by itself, and the trim
+    #    above may have left the program in front alone.
+    Clear-HostWorkingSet -IncludeForeground -NeedMb ($asked + $reserve) | Out-Null
+    if (& $attempt $asked) { return }
+    # 3. A smaller guest. With dynamic memory it grows again once it runs.
+    #    No trim here: everything was trimmed a moment ago.
+    $sizes = @(for ($mb = $asked - 512; $mb -gt $floor; $mb -= 512) { $mb })
+    if ($floor -lt $asked) { $sizes += $floor }
+    foreach ($mb in $sizes) {
+        Write-Information "memory: starting the guest with $mb MB, not $asked" -InformationAction Continue
+        Set-GuestMemory -StartupMb $mb
+        if (& $attempt $mb) { return }
+    }
+    # 4. Wait for memory that somebody else gives back.
+    $deadline = (Get-Date).AddMinutes($WaitMin)
+    while ((Get-Date) -lt $deadline) {
+        Write-Information "memory: trying again every two minutes until $($deadline.ToString('HH:mm'))" -InformationAction Continue
+        Start-Sleep -Seconds 120
+        Request-HostMemory -NeedMb ($floor + $reserve) | Out-Null
+        if (& $attempt $floor) { return }
+    }
+    # Leave the VM as it was asked for, not as the last try had it.
+    if ($floor -lt $asked) { Set-GuestMemory -StartupMb $asked }
+    $holders = (Get-HostMemoryUser | ForEach-Object { "$($_.Name) $($_.Mb) MB" }) -join ", "
+    $tried = "trimming every working set, $(if ($floor -lt $asked) { "a guest of $floor MB instead of $asked, " })$($memory.Tries) tries, $WaitMin minutes of waiting"
+    throw "the guest did not start: it needs $floor MB and the host has $((Get-HostMemory).AvailableMb) MB available after $tried. Holding the memory: $holders. End what this run started and no longer needs (its own builds, helpers, an app or a guest it left running) and call Start-Guest again; ask the user to close a program only when that did not do. Never close one of theirs."
 }
 
 # Ask Windows to shut down; pull the plug if it does not within the timeout.

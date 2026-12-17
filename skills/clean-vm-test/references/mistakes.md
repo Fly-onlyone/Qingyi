@@ -28,6 +28,7 @@ A new mistake gets its row here, and its rule in the part of `SKILL.md` where a 
 | Mistake | What happens | Do instead |
 |---|---|---|
 | Naming a helper `Start-Vm` or `Stop-Vm` | it replaces the cmdlet and calls itself | the `-Guest` names |
+| Setting the guest's memory before `Restore-Guest` | the restore puts the checkpoint's values back, and the guest starts with those | `Start-Guest -MemoryMb`, after the restore |
 | Attaching a second DVD with the answer file | the ISO's own `autounattend.xml` can win | `provision.ps1` rebuilds the ISO |
 | Copying files with `Copy-Item -ToSession` from a cloud-synced folder | "Cannot convert value 524320 to FileAttributes" | `Copy-ToGuest` (sends a zip) |
 

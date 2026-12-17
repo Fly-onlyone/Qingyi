@@ -166,17 +166,53 @@ reached the desktop in 38 seconds.
 
 ## Memory
 
-Hyper-V gives a guest with fixed memory all of it at start and refuses to start it
-otherwise (`Unable to allocate 2048 MB of RAM ... 0x800705AA`). `provision.ps1` checks
-first.
+Microsoft: a guest needs its whole startup memory when it starts, with dynamic memory
+too, and only afterwards can it hold less; Smart Paging does not help a start from off
+(https://learn.microsoft.com/windows-server/virtualization/hyper-v/dynamic-memory).
+Measured on a 16 GB host that is usually full (2026-12-18):
 
-- 2048 MB is enough for a stripped image, 4096 MB for stock Windows 11.
-- Free memory is `(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory` in KB.
-- When it is short, tell the user what is using it and let them close programs. Trimming
-  working sets (`EmptyWorkingSet` from `psapi.dll`) frees memory without closing
-  anything, at the cost of a slow minute in those programs. Never close the user's
-  programs. Measured on a 16 GB host: from 0.9 GB free to 5.4 GB in under a minute, and
-  half of it was in use again ten minutes later. Trim right before the guest starts.
+- **A start the host cannot serve fails** within about ten seconds:
+  `Unable to allocate 3136 MB of RAM ... (0x800705AA)`. The VM stays off and nothing is
+  left behind. The failed try makes Windows free memory by itself (1.8 GB available
+  before it, 3.0 GB after), so the next try may fit.
+- **Standby pages count.** A 3072 MB guest started with 68 MB free and 3.3 GB of
+  standby. The number to read is the available memory (free, zeroed and standby):
+  `Get-HostMemory`, or `Win32_OperatingSystem.FreePhysicalMemory`, which gave the same
+  number. 300 MB above the startup was enough; 170 MB below it was not.
+- **The counter `Hyper-V Dynamic Memory Balancer\Available Memory` is no guide** here:
+  it showed all 16 GB while 3 GB were available.
+- **A trim makes room without closing anything.** `Clear-HostWorkingSet` calls
+  `EmptyWorkingSet` on each program: 0.9 to 5.4 GB available in under a minute, another
+  time 4.4 to 5.5 GB in 17 seconds. Windows keeps the pages until the memory is needed,
+  and a trimmed program is slow for a moment when it is used again. Half of the gain was
+  in use again ten minutes later: trim right before the start, never in a loop.
+- **2048 MB starts a stripped Windows 11**: the desktop came after 39 seconds, and with
+  dynamic memory the guest then took 2.4 GB. Started with 3072 MB, it gave back down to
+  1.8 GB. Stock Windows 11 wants 4096 MB, Microsoft's minimum.
+- **A restore puts the checkpoint's memory settings back**, so set them after
+  `Restore-Guest` (`Start-Guest -MemoryMb`). For some seconds after a restore
+  `Get-VMMemory` still shows the old values; `Get-GuestMemory` reads the real ones.
+
+### When the host is short
+
+`Start-Guest` climbs these steps by itself, each only when the one before did not do,
+and writes a `memory:` line for each into the run's output. It asks nobody.
+
+1. Start as asked. When less than the startup plus 256 MB is available, trim first, and
+   leave the program in front alone: somebody may be typing in it.
+2. Trim that program too, and start again.
+3. Start with less, in steps of 512 MB down to `-MinMemoryMb`. With dynamic memory the
+   maximum stays, so the guest grows back when memory is there. The template then adds
+   the note `M0` to the results: a slow step may come from the small guest.
+4. Try again every two minutes for `-WaitMin` minutes (10): a build or another guest
+   gives its memory back by itself.
+
+When all four fail it throws, and the error names who holds the memory. Load
+`qingyi:free-memory` then, go on from its step 3, and call `Start-Guest` again.
+
+Left out on purpose: a purge of the standby list (standby already counts as available),
+a hard limit on another program's working set or a suspended process (the program
+stalls), a lower memory priority (a hint that frees nothing now).
 
 ## Measuring the guest from the host
 

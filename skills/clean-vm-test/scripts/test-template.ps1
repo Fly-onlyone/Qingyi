@@ -32,6 +32,13 @@ param(
     [string]$User = "tester",
     [string]$Password = "vmtest",
     [string]$Snapshot = "clean",
+    # Memory the guest starts with, in MB, and the most it may take from the
+    # host. 0: what the checkpoint has.
+    [int]$MemoryMb = 0,
+    # When the host is short of memory, the guest may start with as little as
+    # this; Start-Guest in Vm.ps1 tries everything else first, and never asks
+    # anybody. Set it to what the app needs. 0: never smaller than asked.
+    [int]$MinMemoryMb = 2048,
     # Give the guest a share of the host's graphics card. Needs the checkpoint
     # "clean-gpu" from provision-gpu.ps1, which is then the default.
     [switch]$Gpu,
@@ -333,8 +340,15 @@ try {
     # A checkpoint does not keep the card, so it is attached after every restore.
     if ($Gpu) { Enable-GuestGpu }
     Measure-Step "start guest and wait for the desktop" {
-        Start-Guest
+        # After the restore, which puts the checkpoint's memory back.
+        Start-Guest -MemoryMb $MemoryMb -MinMemoryMb $MinMemoryMb
         Wait-Guest -TimeoutSec 900
+    }
+    $memory = $script:Vm.Memory
+    "guest memory: $($memory.StartedMb) MB at the start, $($memory.Tries) $(if ($memory.Tries -eq 1) { 'try' } else { 'tries' })"
+    if ($memory.StartedMb -lt $memory.AskedMb) {
+        Add-Result -Id "M0" -Title "Guest memory" -Expect "the guest starts with $($memory.AskedMb) MB" -Status "note" `
+            -Observed "the host was short of memory: the guest started with $($memory.StartedMb) MB; a slow step of this run may come from that"
     }
     if ($Gpu) {
         $driver = Measure-Step "check the graphics driver" { Test-GuestGpuDriver }

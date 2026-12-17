@@ -31,7 +31,7 @@ Run these checks first.
 ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.SecurityIdentifier]"S-1-5-32-578")
 Get-VM | Select-Object Name, State, @{ n = "MemoryMb"; e = { $_.MemoryStartup / 1MB } }
 Get-VMSnapshot -VMName * | Select-Object VMName, Name
-[int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024)   # MB free
+[int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1024)   # MB available
 (Get-Command ffmpeg -ErrorAction SilentlyContinue) -ne $null            # needed for the recording
 ```
 
@@ -40,10 +40,11 @@ Get-VMSnapshot -VMName * | Select-Object VMName, Name
   in `references/hyperv-notes.md`). Do not look for a way around missing rights.
 - **A VM with a `clean` checkpoint exists**: reuse it. The guest is the same for every
   project; ask for its account and password if they are not the script defaults.
-- **Free memory below the VM's `MemoryMb`** (or below `-MemoryMb` when provisioning):
-  Hyper-V will not start the guest. Tell the user what uses the memory and offer the two
-  ways out in `references/hyperv-notes.md`: they close programs, or working sets are
-  trimmed. Never close the user's programs.
+- **Less memory available than the guest needs**: do not ask and do not stop.
+  `Start-Guest` makes the room by itself: it trims working sets, starts a smaller guest
+  down to `-MinMemoryMb`, waits and tries again ("When the host is short" in
+  `references/hyperv-notes.md`). When it gives up, load `qingyi:free-memory`. Never close
+  the user's programs.
 - **No ffmpeg and the user wants a recording**: say so before the run, not after.
 
 ## Workflow
@@ -226,6 +227,9 @@ Charters, the starter hunt list, the commands and what to do with a find:
 | `Initialize-Vm -Name -User -Password [-NoAgent]` | call once after dot-sourcing; `-NoAgent` runs every guest script the old way |
 | `Initialize-Timing -Path -Pace` | call once after it: the timing log's path and the factor `-Pace` stands for |
 | `Restore-Guest`, `Start-Guest`, `Wait-Guest`, `Stop-Guest`, `Restart-Guest` | checkpoint and power; `Wait-Guest` returns at the logged-in desktop |
+| `Start-Guest -MemoryMb -MinMemoryMb [-WaitMin]` | the guest's memory, set after the restore, and the least it may start with on a host that is short; what happened is in `$script:Vm.Memory` |
+| `Get-HostMemory`, `Request-HostMemory -NeedMb`, `Clear-HostWorkingSet`, `Get-HostMemoryUser` | the host's available memory, room made by trimming working sets (nothing is closed), and who holds the memory |
+| `Get-GuestMemory`, `Set-GuestMemory -StartupMb [-MaximumMb]` | the VM's memory settings; the VM must be off to set them |
 | `Copy-ToGuest -Path -GuestDirectory [-MarkDownloaded]` | file or folder in, unpacked as the guest user; `-MarkDownloaded` marks it as a browser download |
 | `Copy-FromGuest -GuestPath -Destination` | file or folder out |
 | `Invoke-GuestScript -Script` | PowerShell 5.1 code on the user's desktop; returns `Output`, `ExitCode`, `Completed`. `-InProcess` runs a rig instrument that reads and starts nothing (window position, log read, process wait) in a runspace of the guest helper instead of a fresh process; it sees the helper's environment, not a fresh one |
