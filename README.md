@@ -2,7 +2,7 @@
 
 > Claude Code plugin for project initialization and reusable skills.
 
-![version](https://img.shields.io/badge/version-6.7.1-blue)
+![version](https://img.shields.io/badge/version-6.8.0-blue)
 ![license](https://img.shields.io/badge/license-GPL--3.0-green)
 
 ## Features
@@ -12,13 +12,14 @@
   - **ENHANCED mode** compares dependencies, structure, and patterns against existing docs and prompts before adding gaps.
   - Auto-detects project type from build files (`package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, etc.).
 - **Reusable skills** (auto-discovered by Claude Code):
-  - `clean-vm-test` — Install a Windows package into a clean Hyper-V guest, drive it by keyboard and mouse, check the app's log after every case, hunt for bugs beyond the scripted cases, keep screenshots and a recording, and publish the report as a Claude Artifact
+  - `clean-vm-test` — Install a Windows package into a clean Hyper-V guest, drive it by keyboard and mouse, check the app's log after every case, hunt for bugs beyond the scripted cases, make room for the guest on a host that is short of memory without closing or asking for anything, keep screenshots and a recording, and publish the report as a Claude Artifact
   - `commit` — Conventional commits (asks before push)
   - `commit-push` — Autonomous commit + push
   - `merge-worktree` — Merge and clean up git worktrees (auto-commits dirty WIP)
   - `merge-worktree-no-commit` — Land worktree changes via stash, leaving WIP uncommitted
   - `watch-merge-worktree` — Watch the other Claude Code sessions working in worktrees, relay what they need from you, and run `merge-worktree` once all are done, with an optional shutdown, sleep or hibernation after the merge
   - `fetch-notion-tasks` — Notion task retrieval, description rewriting, and parallel execution across one worktree per task
+  - `free-memory` — When a build, a test, a guest or a background task runs short of memory, solve it without the user: find which limit was hit, make the job smaller, give up what the session itself holds, trim working sets (nothing is closed), wait and try again; asking the user to close a program is the last step
   - `remove-deadcode` — Systematic dead-code detection
   - `rewrite-history` — Edit old commit messages via `git-filter-repo`
   - `secure-browsing` — Do web tasks in one hardened Playwright Firefox (Betterfox, its Optional Hardening, uBlock Origin) on a profile of its own that keeps logins; every start updates Playwright's Firefox, Betterfox and uBlock Origin to their newest versions, and the user logs in themselves
@@ -61,6 +62,7 @@ Install only what the skills you use need.
 | `ship-pr`                                 | Git; GitHub CLI (`gh`), logged in; PowerShell 7 (`pwsh`) for its status script; for proof in a guest, the `clean-vm-test` needs; for the power action, the `sleep` or `shutdown` needs |
 | `ship-release`                            | Git; GitHub CLI (`gh`); PowerShell 7 (`pwsh`); the `watch-merge-worktree` scripts' needs; for a guest test, the `clean-vm-test` needs; for the power action, the `sleep` or `shutdown` needs |
 | `sleep`, `shutdown`                       | Windows; PowerShell 7 (`pwsh`)                                                                       |
+| `free-memory`                             | For its script: Windows; PowerShell 7 (`pwsh`). The steps themselves apply on any system              |
 | `clean-vm-test`                           | Windows host with Hyper-V; account in "Hyper-V Administrators"; Windows ADK (`oscdimg`); optional `ffmpeg` |
 | `commit`, `commit-push`, `merge-worktree`, `merge-worktree-no-commit`, `setup-permission` | Git only                                                     |
 | `no-claude-attribution` hook              | Node.js (`node` on the PATH); without it the hook fails open and every commit goes through          |
