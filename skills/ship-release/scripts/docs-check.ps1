@@ -19,8 +19,16 @@
   A list is not a verdict. A line may name an old version for a reason; a picture may show a
   page the later commits did not touch. Each entry is changed, or the run says why it stays.
 
+  List 3 counts from the commit that holds the picture. Pictures taken from a build and
+  committed later, or on a branch, look older than they are: -PictureBuild names the commit
+  of that build, and they are counted from it.
+
 .EXAMPLE
   pwsh -NoProfile -File docs-check.ps1 -Version 1.4.0 -Pictures docs/guide/assets -App crates/app
+
+.EXAMPLE
+  pwsh -NoProfile -File docs-check.ps1 -Version 1.4.0 -Pictures docs/guide/assets -App crates/app `
+      -PictureBuild 3f2a91c
 
 .EXAMPLE
   pwsh -NoProfile -File docs-check.ps1 -Version 1.4.0 -Ref v1.4.0 -Pictures docs/guide/assets `
@@ -42,6 +50,10 @@ param(
     [string[]]$Pictures,
     # The code the pictures show.
     [string[]]$App,
+    # The commit of the build the pictures of this release were taken from. A picture
+    # committed on a branch, or after later commits to the code, is then counted from this
+    # commit, not from its own. A picture committed before that build is counted as always.
+    [string]$PictureBuild,
     # Docs a tool writes from the code, and that code (default: -App).
     [string[]]$Generated,
     [string[]]$Code,
@@ -208,6 +220,13 @@ try {
                     $dirty[($line.Substring(3) -replace '^.* -> ', '').Trim('"')] = $true
                 }
             }
+            $build = if ($PictureBuild) {
+                @(Invoke-Git @('rev-parse', '--verify', '--quiet', "$PictureBuild^{commit}") -Ok 0, 1) | Select-Object -First 1
+            }
+            if ($PictureBuild -and -not $build) { throw "-PictureBuild: no commit named '$PictureBuild'." }
+            # The commit a picture is counted from: its own, or the build's when the picture
+            # was committed after that build was made (its commit is not part of the build).
+            $fromOf = @{}
             $behindOf = @{}
             $rows = foreach ($pic in $pics) {
                 if ($unused -contains $pic) { continue }
@@ -215,17 +234,26 @@ try {
                 $last = Get-GitLine @('log', '-1', '--format=%H %cs', $tip, '--', $pic)
                 if (-not $last) { continue }
                 $hash, $date = $last.Split(' ')
-                if (-not $behindOf.ContainsKey($hash)) {
-                    $behindOf[$hash] = [int](Get-GitLine (@('rev-list', '--count', "$hash..$tip", '--') + $App))
+                if (-not $fromOf.ContainsKey($hash)) {
+                    $fromOf[$hash] = $hash
+                    if ($build) {
+                        $null = Invoke-Git @('merge-base', '--is-ancestor', $hash, $build) -Ok 0, 1
+                        if ($LASTEXITCODE -eq 1) { $fromOf[$hash] = $build }
+                    }
                 }
-                if ($behindOf[$hash] -gt 0) {
-                    [pscustomobject]@{ Picture = $pic; Date = $date; Hash = $hash; Behind = $behindOf[$hash] }
+                $from = $fromOf[$hash]
+                if (-not $behindOf.ContainsKey($from)) {
+                    $behindOf[$from] = [int](Get-GitLine (@('rev-list', '--count', "$from..$tip", '--') + $App))
+                }
+                if ($behindOf[$from] -gt 0) {
+                    [pscustomobject]@{ Picture = $pic; Date = $date; Hash = $from; Behind = $behindOf[$from] }
                 }
             }
             $rows = @($rows | Sort-Object @{ Expression = 'Behind'; Descending = $true }, Picture)
             $counts['pictures older than the code they show'] = $rows.Count
 
             $report.Add("## Pictures committed before the last change to $($App -join ', ')`n")
+            if ($build) { $report.Add("Pictures committed after the build $($build.Substring(0, 7)) are counted from that build.`n") }
             if ($rows.Count) {
                 $report.Add('| Commits behind | Committed | Picture | Used by |')
                 $report.Add('|---|---|---|---|')

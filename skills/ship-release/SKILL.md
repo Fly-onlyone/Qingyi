@@ -53,7 +53,7 @@ Ask them in rounds with `AskUserQuestion`, each with a recommended answer. Look 
 | Items already owed that the release meets (step 2) | do them in the run; ask only where one needs the user's word |
 | Guest passes | the plan of section 7, "The passes": a pre-pass, one full pass, the hunt, selected passes around them. New cases for new features, the update from the previous version, a run against the published release. Each part left out is named in the report with the reason |
 | Bugs the previous release let through (step 2) | each gets a case that fails on the previous package, before the first pass |
-| Docs | every surface the facts name, in the tagged commit; after the tag only the record of the release (step 8). None is left for the user |
+| Docs | every surface the facts name, in the tagged commit; after the tag only the record of the release, and the merge of a doc that a project rule holds back (step 8). None is left for the user |
 | Power action at the end | none, unless the user names one (section 10) |
 | Power action when no release came out | none, unless the user says it runs either way |
 
@@ -91,7 +91,7 @@ A worktree is finished when its session says so, not when its folder looks clean
 - **Without one**: install or unpack the package into a fresh folder on this machine and run what its docs promise, as written.
 - Run long tests detached, with the output sent to a log file, and follow that file. Wait for a guest run with foreground calls of a few minutes each: a background waiter is the first thing stopped when the host runs low on memory beside a guest, and nothing then wakes the session.
 - Every screenshot is read to find defects, not to confirm the cases, by a reader agent other than the one that ran the passes. This run starts the reader and writes what it names into `logs\review.md`: `qingyi:clean-vm-test`, "Read to find defects". For a guest test, the report is the one `qingyi:clean-vm-test` requires (an Artifact `report.html` with a link file; `report.md` only as its fallback). For a test without a guest, write `report.md` in the report folder, summary first.
-- A finding: fix on the main branch, run the checks, package again, rerun as "The passes" says under "After a fix", into a new report folder. Which findings: all of them, see "Nothing found is shipped open" below.
+- A finding: fix on the main branch, run the checks, package again, rerun as "The passes" says under "One fix round, then a selected run", into a new report folder. Which findings: all of them, see "Nothing found is shipped open" below.
 - Keep the guest run short, as `qingyi:clean-vm-test` says in "Keep the run fast".
 - Afterwards the guest is off (`Get-VM`); the VM and its checkpoints stay.
 
@@ -102,14 +102,20 @@ Plan the passes before the first one and write the plan into the work-state list
 1. **Bugs that got out** (below): their cases are written, and seen failing on the previous package.
 2. **Pre-pass**, a few minutes: `-Only` the new cases, the cases of the areas this release changed, and the project's smoke set. What fails here is fixed before an hour is spent. A change to the test rig is proven here too.
 3. **One full pass**, on the candidate build, on the machine profile most users have. Never choose its cases by the files that changed: an install, a restart or a tray case has no link to a source file, and defects were found by cases the change did not touch. It takes the pictures the docs list names (step 8), so a picture never costs a pass of its own.
-4. **The hunt**, 30 minutes on the same build: `qingyi:clean-vm-test`, "Hunt for bugs". Its charters are what is new or changed in this release.
+4. **The hunt**, 30 minutes on the same build, before a fix of what the full pass found is built: `qingyi:clean-vm-test`, "Hunt for bugs". Its charters are what is new or changed in this release. The readers read the full pass's pictures meanwhile.
 5. **Selected passes**, as the project's facts say:
    - the second machine profile (no graphics card, the small screen) runs the cases that draw or move;
    - a suite that needs outside servers runs when its code changed since the previous release;
-   - the pass against the published package (step 9) runs the install and update cases.
-6. **After a fix**: the cases it touches and the smoke set. A fix that changes a file under the shared code the project's facts name (start-up, the window frame, storage, the installer) gets the full pass again. With no such fact, ask in step 3 which paths count. A fix that changes what a picture of the docs shows also reruns the cases that take that picture.
+   - the pass against the published package (step 9, after the tag) runs the install and update cases.
+6. **One fix round, then a selected run.** Everything the full pass, its readers and the hunt found is fixed in one round ("One list, one rebuild" below), not pass by pass. The run after it holds:
+   - the cases the fixes touch, the smoke set, and the cases that take a docs picture a fix changed;
+   - ten more minutes of the hunt on the fixed build, with the fixes as its charters;
+   - a reading of the pictures that changed (`compare-shots.ps1`) and of the fixed cases, not of every picture again. A defect that was already in the previous release and is seen only now is fixed and proven by its own case.
+7. **At most two full passes in a run.** A fix round earns the second only when it changed the shared code the project's facts name: what every page runs through (start-up, the window frame, storage, the installer), not every library that two pages use. With no such fact, ask in step 3 which paths count. Any full pass after the second, also after a later fix round, needs its reason in the work-state list first: what a selected run cannot show.
 
-A patch release runs 1, 2, 4 and 6, and no full pass; its pre-pass takes the pictures its changes touch.
+A patch release runs 1, 2, 4, 6 and the published-package pass of 5, and no full pass; its pre-pass takes the pictures its changes touch.
+
+`compare-shots.ps1` runs once on the full pass, against the previous release's report, and again on the run after the fix round, against the full pass.
 
 Say in the report what each pass left out and why. A bug that gets out later is then held against that list, and the list is corrected.
 
@@ -159,6 +165,7 @@ The run owns the machine's memory and never stops to ask about it. The user is a
   - start it again at once, with less parallelism. This is not a question for the user;
   - reclaim memory and disk first: the build output (`target/`) of worktrees already merged, and this run's own idle helpers.
 - **When a step keeps dying after two tries at lower parallelism**, run the work one step at a time. Close only the processes this run started.
+- **When memory still runs short** (a build keeps dying, the guest does not start although `Start-Guest` trimmed, tried a smaller guest and waited), load `qingyi:free-memory` and follow its order. Asking the user to close a program is its last step, when nothing else of the release can move.
 - **A bug that shows up along the way** (a flaky test, a tool that breaks) is fixed in the run, as "Nothing found is shipped open" says. It is not handed to the user.
 
 ## 8. Docs
@@ -169,10 +176,11 @@ The docs ship in the tagged commit, like the code. They are this run's work: non
 2. **Text while the passes run; pictures from the full pass**, read by the reader like the pictures of the cases. A fix that changes what a picture shows retakes it in its rerun.
 3. **Replace what became wrong**: the status line, the sentence, the example. No new paragraph for each release; what the run found belongs to the changelog and the commit.
 4. **Generated docs last**, after the last code commit, and again after a later fix.
-5. **Run the check** after the generated docs, and again after any later commit: `pwsh -NoProfile -File <skill>/scripts/docs-check.ps1 -Repo <repo root> -Version <version>`, with the switches the facts give. It lists text that still names an old version as the current one, pictures older than the code they show or used by no page, and generated docs behind the code, and it names each list it could not make for want of a switch. Each entry is changed, or gets its reason in the docs table. For a picture, the only reason is that the changes listed did not touch what it shows; the cost of a retake is none.
-6. **Commit each kind on its own, before the tag.** "The check before the tag" holds the tag for it.
-7. **After the tag, in the same run**: one commit with only the tag's commit, the date and the result of the published-package pass. Nothing else waits for it, and text written earlier says nothing that has not happened yet. A site that publishes from the main branch is opened once after the push of step 9.
-8. **The docs table** in the final message: for each surface the facts name, what changed, the commit and how it was checked, or why it did not change.
+5. **Run the check** after the generated docs, and again after any later commit: `pwsh -NoProfile -File <skill>/scripts/docs-check.ps1 -Repo <repo root> -Version <version>`, with the switches the facts give. It lists text that still names an old version as the current one, pictures older than the code they show or used by no page, and generated docs behind the code, and it names each list it could not make for want of a switch. Each entry is changed, or gets its reason in the docs table. For a picture, the only reason is that the changes listed did not touch what it shows; the cost of a retake is none. Pictures committed on a branch, or after later commits to the code, look older than they are: pass `-PictureBuild <the commit of the build they were taken from>`, and the list holds only the changes after that build.
+6. **Commit each kind on its own, before the tag**, the release's own entry in the changelog or the roadmap too: it says what the release holds, and that is true at the tag. "The check before the tag" holds the tag for it.
+7. **After the tag, in the same run**: one commit with only what did not exist before it: the tag's commit, the date and the result of the published-package pass. No other text waits for that commit, and text written earlier says nothing that has not happened yet. A site that publishes from the main branch is opened once after the push of step 9.
+8. **When the project's instructions put a doc after the tag** (a guide that publishes on merge and must not describe a version nobody can download), the project's rule holds for that surface, and only the merge waits: the doc is written, checked with `docs-check.ps1 -Ref <its branch>` and committed on its branch before the tag, and this run merges it after the published-package pass, before the final message. Its row in the docs list quotes the rule.
+9. **The docs table** in the final message, with the columns Surface, What changed, Commit, How it was checked. One row for each surface the facts name and one for the release notes; a surface that did not change says why.
 
 ## 9. Release and check it
 
@@ -180,7 +188,7 @@ The docs ship in the tagged commit, like the code. They are this run's work: non
 2. Tag in the project's format and push the tag (`git tag v<version>`, `git push origin v<version>`). The tag must match the version in the files. Watch the release workflows the same way.
 3. `gh release view v<version>`: every asset the facts name is there, with its checksum.
 4. A workflow that fails after the tag is pushed: fix forward and run the workflow again. Moving or deleting a pushed tag is the user's decision.
-5. With a guest test: run it once more against the published package, downloaded from the release. Try its case list on the local package first, in the main run: a case that needs an installation must have its install cases in the list, or it fails on the published files for a reason of the list alone. Record the run in the docs as step 8 says under "After the tag", commit, push.
+5. With a guest test: run it once more against the published package, downloaded from the release. Try its case list on the local package first, in the main run: a case that needs an installation must have its install cases in the list, or it fails on the published files for a reason of the list alone. Record the run in the docs as step 8 says in items 7 and 8, commit, push.
 6. Run the project's clean-up command, if any. Close the work-state list.
 
 ## 10. Power action at the end

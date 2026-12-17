@@ -39,6 +39,7 @@ step of `SKILL.md` where a run would need it.
 - A fix for a line-ending bug was released half done, and a third release followed within hours. Its new case read a summary line that the broken version printed too. A new case runs on the previous package first, and must fail there.
 - A failed tray case was called a fault of the rig. Two days later the same case failed again, and it was the app.
 - The defects of the app in one release's run came from the pictures of the small-screen pass; the seven failed script checks of its full pass were all faults of the rig. Read the pictures of every profile with the same care.
+- A release ran five full passes, eight hours of guest time, where the plan said one. Each fix round touched a file on a wide "shared code" list, and the readers of each new pass found more defects that the previous release already had. The hunt ran once, on the second of five builds, and gave 12 fixes in 22 minutes. Fix in one round after the full pass and the hunt, then run what the fixes touch. See "The passes".
 
 ## Findings (step 7, "Nothing found is shipped open")
 
@@ -49,6 +50,7 @@ step of `SKILL.md` where a run would need it.
 ## Docs (step 8)
 
 - One project's release notes were right in all twelve releases, and the docs around them were not: the README named the previous version as the current one at three tags, the roadmap and the guide were written after the tag, pictures in the old look were listed as leftovers, a guide to merge was left to the user. Nothing checked them. See step 8.
+- A release held its own roadmap entry back for "the record commit" after the tag, and merged its guide and 28 pictures after the tag because the project's instructions said so; the run never named that the skill said otherwise. It also set aside the check's list of 31 old pictures: they had been committed on a branch, and the check counted from the wrong commit. The entry belongs to the tagged commit, a project's rule moves only the merge, and `-PictureBuild` names the build.
 
 ## Power action (step 10)
 
