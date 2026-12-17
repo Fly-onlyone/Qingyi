@@ -53,7 +53,10 @@ When adding an option, declare it in `plugin.json`, reference it in the skill, a
 
 - A skill that uses another skill's script reaches it from its own base directory: `<skill>/../<other-skill>/scripts/…`
   (ship-release uses the scripts of `watch-merge-worktree`, `sleep` and `shutdown` this way; ship-pr and
-  watch-merge-worktree use the `power.ps1` of `sleep` and `shutdown` for their power step).
+  watch-merge-worktree use the `power.ps1` of `sleep` and `shutdown` for their power step; free-memory uses the
+  host-memory functions of clean-vm-test's `Vm.ps1`, which stay there because projects copy that file).
+- A memory shortage is solved by the agent: skills point to `free-memory`, where asking the user to close a program is
+  the last step. Do not write "ask the user" or "close programs" as an earlier step into any skill.
 - `sleep` and `shutdown` each own a `power.ps1` and a `watchdog.ps1`. Parts of them are twins and must stay identical:
   `Assert-NoGuest`, `Get-LiveSession` and `Get-BusyPeer` in both `power.ps1` (between the two marker comments), and
   everything below the marker comment in both `watchdog.ps1` (only the header, the parameters and `$passOn` differ).

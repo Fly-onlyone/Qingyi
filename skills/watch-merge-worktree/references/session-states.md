@@ -114,8 +114,8 @@ checkout, so it has to be back on the main branch first.
 ### Memory Reaping
 
 The harness stopped a background watcher with "stopped because the system is running low on
-memory" while several sessions built code. Do not restart it on your own. Tell the user which
-session is no longer watched, and keep the watching session free of builds and tests.
+memory" while several sessions built code. Arm it again as Step 4 of `SKILL.md` says, and keep
+the watching session free of builds and tests.
 
 ### Branches Behind the Main Branch
 

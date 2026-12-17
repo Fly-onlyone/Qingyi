@@ -112,8 +112,9 @@ the same "finished a turn at HH:MM" time as before. So for a session that is idl
 
 One watcher can take several transcripts and exits on the first change; re-arm it for the rest.
 `-t <seconds>` sets another longest wait; `-t 0` waits without a limit.
-If the harness stops a watcher because memory is low, do not restart it without the user's
-go-ahead. Tell the user that session is no longer watched.
+If the harness stops a watcher because memory is low, load `qingyi:free-memory`, make the
+room, and arm the watcher again. Tell the user only when it is stopped a second time: that
+session is then no longer watched.
 
 ## Step 5: Re-scan on Every Event
 
