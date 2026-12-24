@@ -54,7 +54,7 @@ Delegate work of about 5 or more tool calls, and work that would pull whole file
 
 ### Stop at 95 % of the usage limit
 
-Read both limits with `pwsh -NoProfile -File "$HOME/.claude/scripts/usage-limit.ps1"` before a wave of agents or another expensive step, and about every 30 minutes in long work. Start nothing that would pass 95 % of the 5-hour or the weekly limit. At 95 %:
+Read both limits with `pwsh -NoProfile -File D:/Qingyi/global-instructions/scripts/usage-limit.ps1` before a wave of agents or another expensive step, and about every 30 minutes in long work. Start nothing that would pass 95 % of the 5-hour or the weekly limit. At 95 %:
 
 - Start no agent and no new step; work that needs no model (a build, a CI run) may finish.
 - Commit or save, and write the next step into the work-state list.
@@ -63,7 +63,7 @@ Read both limits with `pwsh -NoProfile -File "$HOME/.claude/scripts/usage-limit.
 
 ## Git
 
-- **Shared checkout:** before the session's first edit or state-changing git command in a repository, run `pwsh -NoProfile -File "$HOME/.claude/scripts/busy-sessions.ps1"`. When it lists a session, call `EnterWorktree` without asking and tell the user in one line. Skip this in a worktree, when the user wants the main checkout, and when the task acts on the checkout's own state (commit, push, stash, merge into it).
+- **Shared checkout:** before the session's first edit or state-changing git command in a repository, run `pwsh -NoProfile -File D:/Qingyi/global-instructions/scripts/busy-sessions.ps1`. When it lists a session, call `EnterWorktree` without asking and tell the user in one line. Skip this in a worktree, when the user wants the main checkout, and when the task acts on the checkout's own state (commit, push, stash, merge into it).
 - **Remove a worktree** without asking only when its branch is merged (`git fetch`, then `git merge-base --is-ancestor <branch> origin/<main>`) and nobody works in it (`busy-sessions.ps1 -In <path>`, and no agent of yours). Otherwise only when the user explicitly asks. Never pass `--force`.
 - **No Claude attribution** in a commit, tag, pull request or brief. A hook refuses it.
 
