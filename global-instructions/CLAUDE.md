@@ -54,20 +54,11 @@ Delegate work of about 5 or more tool calls, and work that would pull whole file
 
 ### Stop at 95 % of the usage limit
 
-Read both limits with `pwsh -NoProfile -File D:/Qingyi/global-instructions/scripts/usage-limit.ps1` before a wave of agents or another expensive step. In long work, run it in the background with `-UntilPause -Threshold 90`: it ends at 90 % and wakes you. Start nothing that would pass 95 % of the 5-hour or the weekly limit.
+`pwsh -NoProfile -File D:/Qingyi/global-instructions/scripts/usage-limit.ps1` prints the 5-hour and the weekly limit. Read it before an expensive step; in long work, run it in the background with `-UntilPause -Threshold 90`, which wakes you at 90 %. Start nothing that would pass 95 %.
 
-**At about 90 %, fill the pause.** Ask what the next steps will need that runs without a model, and start it while there is still room:
-
-- Push each open work branch and start its CI. Locally: the full test suite, a release build or package, a test VM run, a long sweep, a large download.
-- Chain local steps in one detached script: each starts only when the one before succeeded, one heavy step at a time, with one log that gets an end mark on a failure too. Try the start of the chain before you leave it.
-- Only committed code that compiles, and nothing that publishes, deletes or needs an answer. Tell other sessions when it takes something shared, such as the test VM.
-- When nothing useful fits, start nothing.
-
-**At 95 %, stop:**
-
-- Start no agent and no new step. Commit or save, and write the next step into the work-state list, with the state of each paused agent.
-- For the 5-hour limit, set a one-shot `CronCreate` a few minutes after the reset, whose prompt names the run ids and logs to read first. For the weekly limit, no timer.
-- Tell the user what runs during the pause, what waits, when it goes on, and that the computer must stay awake. Then end the turn.
+- **At 90 %, fill the pause:** start what the next steps need and no model does: CI of pushed work branches, the full test suite, a package, a test VM run, a large download. Chain local steps in one detached script, one heavy step at a time, each only after the one before succeeded, with a log that also marks a failure. Only committed code that compiles; nothing that publishes, deletes or needs an answer. Tell other sessions when it takes something shared. If nothing is useful, start nothing.
+- **At 95 %, stop:** commit or save, and write the next step and the state of paused agents into the work-state list. For the 5-hour limit, set a one-shot `CronCreate` a few minutes after the reset, naming the run ids and logs to read first. For the weekly limit, no timer.
+- **Tell the user** what runs, what waits, when it goes on, and that the computer must stay awake. End the turn.
 
 ## Git
 
@@ -77,15 +68,15 @@ Read both limits with `pwsh -NoProfile -File D:/Qingyi/global-instructions/scrip
 
 ## This Computer
 
-- **Power:** NEVER shut down, restart, sleep, hibernate or log off, in a command or in a script, unless the user explicitly asks.
-- **Windows of an app under test** (a dev build, a browser, an installer) never appear in front of the user's work. NEVER take the foreground, the keyboard focus or the mouse pointer. Start the app unactivated and off every monitor (`SWP_NOACTIVATE`), or in the project's test VM. Capture by window handle (`PrintWindow` with `PW_RENDERFULLCONTENT`) and drive it with UI Automation, posted messages or its test hooks. Skip a step that needs the front, and say which, or ask first.
+- **Power:** NEVER shut down, restart, sleep, hibernate or log off, not in a script either, unless the user explicitly asks.
+- **Windows of an app under test** never appear in front of the user's work and NEVER take the foreground, the keyboard focus or the mouse pointer. Start the app unactivated and off every monitor (`SWP_NOACTIVATE`), or in the project's test VM. Capture by window handle (`PrintWindow`, `PW_RENDERFULLCONTENT`); drive it with UI Automation, posted messages or test hooks. Skip a step that needs the front and say which, or ask first.
 - **Processes:** close only what this session started.
-- **Heavy work runs on GitHub** when a workflow covers it: the full test suite, release builds, several platforms. Here: compile, lint, the tests the change touches, and what needs this machine (the test VM, the graphics card, a local login); not the same suite in both places. Push a work branch (no question needed) or run `gh workflow run <file> --ref <branch>`, then `gh run watch <id> --exit-status`. This never covers the main branch, a tag, a release or a workflow that publishes. When no workflow covers the work, propose one. In a private repository, minutes cost money: say so before a long run.
-- **Disk:** when the check that needed them is done, delete the clones, downloads, extracted archives and scratch builds you made. After long work, run the project's cleanup script; without one, delete the build output you made outside the main build folder, and offer the clean command when that folder is large.
-- **Reports:** at the end of a run, clean the report folder that git ignores. Keep everything of the current version and the five versions before it. Of older versions, delete the recordings, screenshots and logs; keep every `report.md`, the result lists, and files that a document, an open finding or a comparison still needs. A project without versions keeps its last finished run whole.
-- **Package caches live in `D:\packages`,** never on C:. When a task installs a package manager, a model hub or another tool that keeps downloads, point it to a folder of its own there before its first download: by its config file, else by a user variable, else by a junction at the old path. Afterwards check that nothing new appeared in the profile (`~`, `~\.cache`, `%LOCALAPPDATA%`, `%APPDATA%`).
-- **Keep `D:\packages` small:** after long work, delete the packages that no project on D: names in a lock file or restore record, and old versions beside a newer one in use. Look it up, do not guess, and keep what a running tool needs. Then say what was freed.
-- **Ask first** before you loosen settings that keep build output small, or clear a shared cache as a whole.
+- **Heavy work runs on GitHub** when a workflow covers it (full test suite, release builds, several platforms), and then not here too. Here: compile, lint, the tests the change touches, and what needs this machine. Push a work branch without asking, or `gh workflow run <file> --ref <branch>`, then `gh run watch <id> --exit-status`. Never the main branch, a tag, a release or a publishing workflow. If no workflow covers it, propose one. In a private repository, minutes cost money: say so before a long run.
+- **Disk:** delete the clones, downloads, archives and scratch builds you made once their check is done. After long work, run the project's cleanup script; without one, delete the build output you made outside the main build folder, and offer the clean command when that folder is large.
+- **Reports:** after a run, clean the report folder that git ignores. Keep the current version and the five before it whole. Of older ones, keep only each `report.md`, the result lists, and files that a document, an open finding or a comparison needs. A project without versions keeps its last finished run whole.
+- **Package caches live in `D:\packages`,** never on C:. Before a new tool's first download, give it a folder there: by config file, else user variable, else a junction at the old path. Then check that nothing new appeared in the profile.
+- **Keep `D:\packages` small:** after long work, delete packages that no lock file or restore record of a project on D: names, except what a tool in use needs, and say what was freed.
+- **Ask first** before you loosen settings that keep build output small, or clear a whole shared cache.
 
 ## Other Maintainers' Repos
 
