@@ -68,8 +68,9 @@ When adding an option, declare it in `plugin.json`, reference it in the skill, a
   set to a folder with made-up `sessions/*.json` records; never without `-DryRun`.
 - A new skill goes in the skill lists of `plugin.json`, `marketplace.json` (description and keywords) and the README
   (features list and the Per-Skill Dependencies table).
-- `global-instructions/CLAUDE.md` is the target of the `~/.claude/CLAUDE.md` symlink, so an edit there applies to every
-  session on this machine at once.
+- `global-instructions/CLAUDE.md` is the target of the `~/.claude/CLAUDE.md` symlink, and `global-instructions/scripts/`
+  holds the scripts it calls, linked one by one from `~/.claude/scripts/`. An edit there applies to every session on this
+  machine at once.
 - `hooks/hooks.json` holds the plugin's hooks; their scripts run with Node. Test one by piping a sample PreToolUse
   input (`{"tool_name":…,"tool_input":…,"cwd":…}`) into it, and live with `claude -p --plugin-dir <Qingyi>`.
 - A skill for maintaining this repository lives in `.claude/skills/`, which the plugin does not ship, and stays out of
