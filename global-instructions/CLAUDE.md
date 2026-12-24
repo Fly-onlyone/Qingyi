@@ -54,12 +54,20 @@ Delegate work of about 5 or more tool calls, and work that would pull whole file
 
 ### Stop at 95 % of the usage limit
 
-Read both limits with `pwsh -NoProfile -File D:/Qingyi/global-instructions/scripts/usage-limit.ps1` before a wave of agents or another expensive step, and about every 30 minutes in long work. Start nothing that would pass 95 % of the 5-hour or the weekly limit. At 95 %:
+Read both limits with `pwsh -NoProfile -File D:/Qingyi/global-instructions/scripts/usage-limit.ps1` before a wave of agents or another expensive step. In long work, run it in the background with `-UntilPause -Threshold 90`: it ends at 90 % and wakes you. Start nothing that would pass 95 % of the 5-hour or the weekly limit.
 
-- Start no agent and no new step; work that needs no model (a build, a CI run) may finish.
-- Commit or save, and write the next step into the work-state list.
-- For the 5-hour limit, set a one-shot `CronCreate` a few minutes after the reset. For the weekly limit, no timer.
-- Tell the user in one line what waits and when it goes on, and end the turn.
+**At about 90 %, fill the pause.** Ask what the next steps will need that runs without a model, and start it while there is still room:
+
+- Push each open work branch and start its CI. Locally: the full test suite, a release build or package, a test VM run, a long sweep, a large download.
+- Chain local steps in one detached script: each starts only when the one before succeeded, one heavy step at a time, with one log that gets an end mark on a failure too. Try the start of the chain before you leave it.
+- Only committed code that compiles, and nothing that publishes, deletes or needs an answer. Tell other sessions when it takes something shared, such as the test VM.
+- When nothing useful fits, start nothing.
+
+**At 95 %, stop:**
+
+- Start no agent and no new step. Commit or save, and write the next step into the work-state list, with the state of each paused agent.
+- For the 5-hour limit, set a one-shot `CronCreate` a few minutes after the reset, whose prompt names the run ids and logs to read first. For the weekly limit, no timer.
+- Tell the user what runs during the pause, what waits, when it goes on, and that the computer must stay awake. Then end the turn.
 
 ## Git
 
