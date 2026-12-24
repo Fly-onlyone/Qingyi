@@ -81,6 +81,17 @@ Delegate when the work needs about 5 or more tool calls, or would pull whole fil
 - Never write a Claude co-author trailer or a "Generated with Claude Code" line into a commit, tag, pull request or brief: attribution is off on purpose (a 2026-12-10 brief asked for one and put Claude among the contributors of three repos). qingyi's `no-claude-attribution` hook refuses such commits.
 - Explore, Plan, and `web-fetch` agents do not load this file. Write into the brief any rule from it that the work depends on. For web search, tell the agent to use the `brave-search-skills:web-search` skill, not `WebSearch`.
 
+### Stop at 95 % of the usage limit
+
+Read the 5-hour and the weekly limit with `pwsh -NoProfile -File "$HOME/.claude/scripts/usage-limit.ps1"`: before a wave of agents or another expensive step, and about every 30 minutes in long work. Do not start a step that would pass 95 %.
+
+At 95 % of either limit, stop:
+
+- Start no agent and no new step. Detached work that needs no model (a build, a test run, a CI run) may finish.
+- Commit or save what is done, and write the next step into the work-state list.
+- 5-hour limit: set a one-shot `CronCreate` a few minutes after the reset, then end the turn. Weekly limit: no timer.
+- Tell the user in one line what waits and when it goes on.
+
 ### Parallelize
 
 - Before dispatching, sort the work into waves by dependency. Launch every agent of a wave in **one message**.
@@ -160,8 +171,21 @@ Builds, parallel agents and scratch copies fill the disk when nobody removes the
 - **Lean build settings stay.** Do not loosen a project's settings that keep build output small (reduced debug information, no incremental cache, a shared cache folder) without asking.
 - **Clean up after long work.** At the end of a long session, a release run or an experiment, run the project's cleanup script when it has one. Without one, delete the build output this session made outside the main build folder (a worktree's, an experiment's), and when the main build folder is large, say its size and offer the build tool's clean command.
 - **No leftovers.** Delete clones of other repositories, downloads, extracted archives and scratch builds once the check that needed them is done, in the scratchpad and the temporary folder too.
+- **Reports count too.** At the end of a run, delete the recordings, screenshots and logs of older runs from the project's report folder, when git ignores that folder. Keep every `report.md`, the whole last finished run, and any file that a document, an open finding or a comparison with the next run still needs.
 - **Shared caches are not yours.** Never prune a cache that other projects use (Docker's build cache, a package manager's cache) silently: say what it holds and offer the command.
 - Subagents may not load this file. Write this rule into the brief of an agent that builds or downloads.
+
+---
+
+## Heavy Work Runs on GitHub
+
+When the repository has GitHub Actions workflows that cover it, run heavy work there and not on this computer: the full test suite, release builds, several platforms, long sweeps.
+
+- **Here:** compile, lint, and the tests the change touches. **There:** the rest. Push a work branch, or start a workflow with `gh workflow run <file> --ref <branch>`, then read the result with `gh run watch <id> --exit-status` and `gh run view <id> --log-failed`.
+- Pushing a **work branch** for this needs no question. It never covers a push to the main branch, a tag, a release or a workflow that publishes.
+- Do not run the same full suite here and there. Work on something else while a run is going.
+- When no workflow covers the work, propose one (for example `workflow_dispatch` on the test workflow) instead of running it here every time.
+- What needs this machine stays here: the test VM, the graphics card, the look of an app, a file or login only this computer has. In a private repository, minutes cost money: say so before a long run.
 
 ---
 
