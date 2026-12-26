@@ -1,8 +1,10 @@
 # Reads the 5-hour and weekly usage limit from the reply headers of the local CLIProxyAPI
 # (needs `passthrough-headers: true` there). Each reading is one request of a single token.
 #   usage-limit.ps1                 prints the numbers once
-#   usage-limit.ps1 -UntilPause     returns when a limit reaches -Threshold percent
-#   usage-limit.ps1 -UntilReset     returns when both limits are below -Threshold again
+#   usage-limit.ps1 -UntilPause     returns when the 5-hour limit reaches -Threshold percent
+#   usage-limit.ps1 -UntilReset     returns when it is below -Threshold again and requests are accepted
+# The weekly limit is printed but never a reason to pause: it is used until it runs out.
+# A refusal counts for both switches, whichever limit caused it.
 param(
     [switch]$UntilPause,
     [switch]$UntilReset,
@@ -53,7 +55,7 @@ if (-not $UntilPause -and -not $UntilReset) {
 while ($true) {
     $usage = Get-Usage
     if ($usage) {
-        $full = @($usage.Windows | Where-Object Used -ge $Threshold)
+        $full = @($usage.Windows | Where-Object { $_.Name -eq '5h' -and $_.Used -ge $Threshold })
         $blocked = $usage.Refused -or $full.Count -gt 0
         if ($UntilPause -and $blocked) {
             "PAUSE $(Format-Usage $usage)"
@@ -64,8 +66,7 @@ while ($true) {
             return
         }
         if ($UntilReset -and $full.Count -gt 0) {
-            $latest = ($full | Sort-Object Reset -Descending | Select-Object -First 1).Reset
-            $seconds = [int]($latest - (Get-Date)).TotalSeconds + 60
+            $seconds = [int]($full[0].Reset - (Get-Date)).TotalSeconds + 60
             # In pieces, because a sleep does not count the time that the computer was asleep.
             Start-Sleep -Seconds ([math]::Clamp($seconds, 60, 600))
             continue

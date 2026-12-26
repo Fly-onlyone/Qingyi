@@ -9,22 +9,11 @@ These rules apply to all projects. Explore, Plan and `web-fetch` agents do not l
 - **GitHub:** the `gh` CLI for this repository (PRs, checks, runs, releases), the GitHub MCP to read other repositories.
 - **Look an API up before you use it.** Before a plan or code uses a third-party library, API or CLI in a way this repository does not already, verify every method, parameter and endpoint: Context7, then Brave, then the source on GitHub. Standard libraries and `git` are exempt.
 
-### IDE MCP
+### Code checks
 
-Use the one of `idea`, `rider`, `rustrover` and `pycharm` that is connected and has the project open; its name does not follow the language. A wrong project path returns the list of open projects. Rider has direct tools with a schema. The others take `execute_tool` with `projectPath` and a `command` string; arrays are JSON in single quotes, and positional arguments and JSON objects fail:
-
-```
-get_file_problems --filePath <file>
-reformat_file --files '["a.rs","b.rs"]'
-rename_refactoring --pathInProject <file> --symbolName <old> --newName <new>
-search_symbol --q <name>
-get_symbol_info --filePath <file> --line <n> --column <n>
-get_run_configurations
-```
-
-- **Before you report a task done:** `get_file_problems` on each changed code file, fix every error and warning except confirmed false positives, then `reformat_file` once for all of them. When no IDE has the file in a project (as in a worktree), use the project's linter and formatter, and say so when it has none.
-- **Rename a symbol** with `rename_refactoring`, never with find and replace. Without an IDE: the `LSP` rename, or `Grep` every reference, edit each, `Grep` again, and say so.
-- **Run configurations:** call `get_run_configurations` before you add or change one.
+- **Before you report a task done:** run the project's linter and type checker on the changed code, fix every error and warning except confirmed false positives, then run its formatter once. Say which of these the project lacks.
+- **Rename a symbol** by its references, never with find and replace: list them with `LSP` `findReferences` (`Grep` when no language server answers, and say so), edit each, then `Grep` the old name again. `LSP` has no rename.
+- **Before you add or change a run configuration or script,** look for an existing one: the manifest's scripts, `scripts/`, `.vscode/`, `.run/`, CI workflows.
 
 ## Usage Economy: Delegation, Models, Parallelism
 
@@ -52,12 +41,12 @@ Delegate work of about 5 or more tool calls, and work that would pull whole file
 - Review a task while the next one is implemented, when the next does not depend on it.
 - Cap command output (`| tail -n 40`, or a log file you search). At a task boundary above about 300k tokens, suggest `/compact`.
 
-### Stop at 95 % of the usage limit
+### Stop at 95 % of the 5-hour limit
 
-`pwsh -NoProfile -File D:/Qingyi/global-instructions/scripts/usage-limit.ps1` prints the 5-hour and the weekly limit. Read it before an expensive step; in long work, run it in the background with `-UntilPause -Threshold 90`, which wakes you at 90 %. Start nothing that would pass 95 %.
+`pwsh -NoProfile -File D:/Qingyi/global-instructions/scripts/usage-limit.ps1` prints the 5-hour and the weekly limit. Read it before an expensive step; in long work, run it in the background with `-UntilPause -Threshold 90`, which wakes you at 90 % of the 5-hour limit. Start nothing that would pass 95 % of it. The weekly limit is no reason to pause: use it until it runs out, and near its end commit in small steps, because work then stops without a pause.
 
 - **At 90 %, fill the pause:** start what the next steps need and no model does: CI of pushed work branches, the full test suite, a package, a test VM run, a large download. Chain local steps in one detached script, one heavy step at a time, each only after the one before succeeded, with a log that also marks a failure. Only committed code that compiles; nothing that publishes, deletes or needs an answer. Tell other sessions when it takes something shared. If nothing is useful, start nothing.
-- **At 95 %, stop:** commit or save, and write the next step and the state of paused agents into the work-state list. For the 5-hour limit, set a one-shot `CronCreate` a few minutes after the reset, naming the run ids and logs to read first. For the weekly limit, no timer.
+- **At 95 %, stop:** commit or save, and write the next step and the state of paused agents into the work-state list. Set a one-shot `CronCreate` a few minutes after the reset, naming the run ids and logs to read first.
 - **Tell the user** what runs, what waits, when it goes on, and that the computer must stay awake. End the turn.
 
 ## Git
