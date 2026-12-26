@@ -9,22 +9,11 @@ These rules apply to all projects. Explore, Plan and `web-fetch` agents do not l
 - **GitHub:** the `gh` CLI for this repository (PRs, checks, runs, releases), the GitHub MCP to read other repositories.
 - **Look an API up before you use it.** Before a plan or code uses a third-party library, API or CLI in a way this repository does not already, verify every method, parameter and endpoint: Context7, then Brave, then the source on GitHub. Standard libraries and `git` are exempt.
 
-### IDE MCP
+### Code checks
 
-Use the one of `idea`, `rider`, `rustrover` and `pycharm` that is connected and has the project open; its name does not follow the language. A wrong project path returns the list of open projects. Rider has direct tools with a schema. The others take `execute_tool` with `projectPath` and a `command` string; arrays are JSON in single quotes, and positional arguments and JSON objects fail:
-
-```
-get_file_problems --filePath <file>
-reformat_file --files '["a.rs","b.rs"]'
-rename_refactoring --pathInProject <file> --symbolName <old> --newName <new>
-search_symbol --q <name>
-get_symbol_info --filePath <file> --line <n> --column <n>
-get_run_configurations
-```
-
-- **Before you report a task done:** `get_file_problems` on each changed code file, fix every error and warning except confirmed false positives, then `reformat_file` once for all of them. When no IDE has the file in a project (as in a worktree), use the project's linter and formatter, and say so when it has none.
-- **Rename a symbol** with `rename_refactoring`, never with find and replace. Without an IDE: the `LSP` rename, or `Grep` every reference, edit each, `Grep` again, and say so.
-- **Run configurations:** call `get_run_configurations` before you add or change one.
+- **Before you report a task done:** run the project's linter and type checker on the changed code, fix every error and warning except confirmed false positives, then run its formatter once. Say which of these the project lacks.
+- **Rename a symbol** by its references, never with find and replace: list them with `LSP` `findReferences` (`Grep` when no language server answers, and say so), edit each, then `Grep` the old name again. `LSP` has no rename.
+- **Before you add or change a run configuration or script,** look for an existing one: the manifest's scripts, `scripts/`, `.vscode/`, `.run/`, CI workflows.
 
 ## Usage Economy: Delegation, Models, Parallelism
 
