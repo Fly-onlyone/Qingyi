@@ -47,9 +47,13 @@ from `usage_report.py`, and print totals only.
 
 1. Run `--history`. Only `change` lines count below; a history that holds only reviews or
    release checks counts as no recorded change.
-2. Find the rules file: `~/.claude/CLAUDE.md`. Resolve it when it is a symlink
-   (`(Get-Item "$HOME/.claude/CLAUDE.md").Target` in PowerShell, `readlink -f` elsewhere) and work
-   on the target from here on.
+2. Find the rules file, the one that really holds the rules. Start at `~/.claude/CLAUDE.md`,
+   resolve a symlink (`(Get-Item <file>).Target` in PowerShell, `readlink -f <file>` elsewhere)
+   and open each file it imports with `@path`, doing the same there. A relative import path starts
+   at the importing file's folder, `~` is the home folder, and an `@path` in backticks or a code
+   block imports nothing. The rules file is the one that holds the rules this skill reviews. When
+   none does, it is the one with text of its own, not one that only imports. Ask the user when
+   several files fit. Work on it from here on.
 3. Look in it for usage rules: a section about delegation, subagent models or parallel agents.
 
 | Recorded change | Usage rules | Go to |
