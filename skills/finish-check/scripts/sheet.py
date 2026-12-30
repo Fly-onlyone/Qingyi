@@ -13,11 +13,14 @@
   sheet.py build DIR
       Checks check.json. Lists each gap and exits 1, or writes DIR/sheet.html and exits 0.
 
-A row is closed by its picture or by a reason in "skip"; a rule by a verdict ("yes", "n/a" or
-"left out") with its proof; a finding by its outcome ("fixed" or "left out: why").
+A row is closed by its picture ("open.png", or several: "open.png, tooltip.png") or by a reason in
+"skip"; a rule by a verdict ("yes", "n/a" or "left out") with its proof; a finding by its outcome
+("fixed", "fixed, not seen again" or "left out: why"). PATH of --built is the file that a build
+replaces: for .NET the .dll, not the .exe.
 
-Both pages are one file without network access. Each picture has a number and a box for a comment,
-and one button copies all comments. Needs Python 3.11 or newer; no packages.
+Run it in the folder of the project. Both pages are one file without network access. Each picture
+has a number and a box for a comment, and one button copies all comments. Needs Python 3.11 or
+newer; no packages.
 """
 import argparse, base64, hashlib, html, json, re, struct, subprocess, sys, time
 from pathlib import Path
@@ -49,6 +52,7 @@ PLACES = {
     "languages": "every language that the app has",
     "other views": "other lists, windows, exports and imports that show the same thing",
 }
+TOP = 7  # lines of "Left Out" that the user sees without a click
 LEFTOVERS = re.compile(r"\b(TODO|FIXME|XXX|lorem ipsum|coming soon|not implemented|LOOK-VERSION|TEMP-STYLE-EDITOR)\b", re.I)
 
 
@@ -72,6 +76,10 @@ def png(path):
         return None
     width, height = struct.unpack(">II", data[16:24])
     return width, height, len(data) / max(1, width * height)
+
+
+def pictures(row):
+    return [name.strip() for name in row["picture"].split(",") if name.strip()]
 
 
 def init(args):
@@ -110,28 +118,27 @@ def inspect(check, folder):
         gaps.append(f'"built": {built} does not exist')
         built = None
     for row in check["states"]:
-        name, picture = row["state"], row["picture"]
-        if not picture:
-            if not row["skip"].strip():
-                gaps.append(f"state {name}: no picture and no reason ({row['means']})")
-            continue
-        path = folder / picture
-        if not path.is_file():
-            gaps.append(f"state {name}: {picture} does not exist")
-            continue
-        size = png(path)
-        if not size:
-            gaps.append(f"state {name}: {picture} is not a PNG file")
-            continue
-        sizes[name] = size
-        digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        if digest in seen:
-            gaps.append(f"state {name}: the same picture as state {seen[digest]}, so the state was not reached")
-        seen.setdefault(digest, name)
-        if size[2] < 0.006:
-            gaps.append(f"state {name}: {picture} looks blank")
-        if built and path.stat().st_mtime < built.stat().st_mtime:
-            notes[picture] = "older than the last build"
+        name = row["state"]
+        if not pictures(row) and not row["skip"].strip():
+            gaps.append(f"state {name}: no picture and no reason ({row['means']})")
+        for picture in pictures(row):
+            path = folder / picture
+            if not path.is_file():
+                gaps.append(f"state {name}: {picture} does not exist")
+                continue
+            size = png(path)
+            if not size:
+                gaps.append(f"state {name}: {picture} is not a PNG file")
+                continue
+            sizes.setdefault(name, size)
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            if digest in seen:
+                gaps.append(f"state {name}: {picture} is the same picture as {seen[digest]}, so the state was not reached")
+            seen.setdefault(digest, picture)
+            if size[2] < 0.006:
+                gaps.append(f"state {name}: {picture} looks blank")
+            if built and path.stat().st_mtime < built.stat().st_mtime:
+                notes[picture] = "older than the last build"
     for name, wrong in (("narrow", lambda a, b: a >= b), ("wide", lambda a, b: a <= b)):
         if name in sizes and "normal" in sizes and wrong(sizes[name][0], sizes["normal"][0]):
             gaps.append(f"state {name}: {sizes[name][0]} px wide, normal is {sizes['normal'][0]} px")
@@ -203,8 +210,13 @@ class Page:
         print(path.resolve())
 
 
+def plain(text):
+    text = str(text).replace("**", "")
+    return html.escape(text[:1].upper() + text[1:])
+
+
 def table(head, rows):
-    cells = lambda tag, row: "".join(f"<{tag}>{html.escape(str(c)[:1].upper() + str(c)[1:])}</{tag}>" for c in row)
+    cells = lambda tag, row: "".join(f"<{tag}>{plain(c)}</{tag}>" for c in row)
     return f"<table><tr>{cells('th', head)}</tr>" + "".join(f"<tr>{cells('td', r)}</tr>" for r in rows) + "</table>"
 
 
@@ -221,20 +233,23 @@ def build(args):
     out = list(check["left_out"])
     out += [f'{r["rule"]} ({r["proof"]})' for p in ("settled", "taste") for r in check[p] if r["verdict"] == "left out"]
     out += [f'{r["finding"]} ({r["outcome"][10:].strip()})' for r in findings if r["outcome"].startswith("left out")]
-    page.add("<h2>Left out</h2>" + ("<ul>" + "".join(f"<li>{html.escape(str(o))}</li>" for o in out) + "</ul>" if out else "<p>Nothing.</p>"))
-    shots = [r for r in check["states"] if r["picture"]]
-    pairs = [r for r in shots if r["state"] in check["chosen"]]
+    items = lambda rows: "<ul>" + "".join(f"<li>{plain(o)}</li>" for o in rows) + "</ul>"
+    page.add("<h2>Left Out</h2>" + (items(out[:TOP]) if out else "<p>Nothing.</p>"))
+    if out[TOP:]:
+        page.add(f"<details><summary>{len(out) - TOP} smaller things</summary>{items(out[TOP:])}</details>")
+    shots = [(r, name) for r in check["states"] for name in pictures(r)]
+    pairs = [(r, pictures(r)[0]) for r in check["states"] if r["state"] in check["chosen"] and pictures(r)]
     if pairs:
         page.add("<h2>Chosen and Built</h2>" + "".join(
             "<div class=row>" + page.picture(check["chosen"][r["state"]], f'chosen, {r["state"]}')
-            + page.picture(folder / r["picture"], f'built, {r["state"]}', notes.get(r["picture"], "")) + "</div>" for r in pairs))
+            + page.picture(folder / name, f'built, {r["state"]}', notes.get(name, "")) + "</div>" for r, name in pairs))
         shots = [r for r in shots if r not in pairs]
     page.add("<h2>States</h2><div class=grid>" + "".join(
-        page.picture(folder / r["picture"], f'{r["state"]}: {r["means"]}', notes.get(r["picture"], "")) for r in shots) + "</div>")
-    skipped = [(r["state"], r["skip"]) for r in check["states"] if not r["picture"]]
+        page.picture(folder / name, f'{r["state"]}: {r["means"]}', notes.get(name, "")) for r, name in shots) + "</div>")
+    skipped = [(r["state"], r["skip"]) for r in check["states"] if not pictures(r)]
     if skipped:
-        page.add("<h3>Not tried</h3>" + table(("State", "Why"), skipped))
-    page.add("<h2>Where it appears</h2>" + table(("Place", "Where, or why not"), [(r["place"], r["where"] or "no: " + r["skip"]) for r in check["places"]]))
+        page.add("<h3>Not Tried</h3>" + table(("State", "Why"), skipped))
+    page.add("<h2>Where It Appears</h2>" + table(("Place", "Where, or why not"), [(r["place"], r["where"] or "no: " + r["skip"]) for r in check["places"]]))
     rules = [(r["rule"], r["verdict"], r["proof"]) for p in ("settled", "taste") for r in check[p]]
     if rules:
         page.add(f"<details><summary>{len(rules)} rules checked</summary>" + table(("Rule", "Holds", "Proof"), rules) + "</details>")
@@ -283,7 +298,7 @@ summary{cursor:pointer;margin-top:24px;font-weight:600}
 button{font:inherit;padding:8px 16px;border:0;border-radius:6px;background:var(--accent);color:light-dark(#fff,#111);cursor:pointer}
 </style><body data-key="@KEY@"><h1>@TITLE@</h1>
 @BODY@
-<h2>Anything else</h2><textarea rows="3" data-n="" data-label="general" placeholder="Comments that belong to no picture"></textarea>
+<h2>Anything Else</h2><textarea rows="3" data-n="" data-label="general" placeholder="Comments that belong to no picture"></textarea>
 <div id="bar"><button>Copy all comments</button><span>Click a picture to enlarge it. Write under it, then copy everything into the chat.</span></div>
 <script>
 const boxes=[...document.querySelectorAll('textarea')],key='sheet '+document.body.dataset.key+' ',say=document.querySelector('#bar span');

@@ -1,6 +1,6 @@
 # Runs a capture script on a Windows desktop of its own. What it starts never shows on the
 # user's screen and takes neither the focus nor the mouse, popups included.
-#   pwsh hidden-desktop.ps1 -Script shots.ps1 [-TimeoutSec 300]
+#   pwsh hidden-desktop.ps1 -Script shots.ps1 [-TimeoutSec 900]
 # Prints the script's output and exits with its exit code; 124 after the timeout.
 #
 # Only windows that the processor draws have content there: WinForms, Win32, and WPF once the app
@@ -8,7 +8,7 @@
 # GPU-drawn windows (GPUI, WinUI 3, Electron) come out blank: start those off every monitor.
 param(
     [Parameter(Mandatory)][string]$Script,
-    [int]$TimeoutSec = 300
+    [int]$TimeoutSec = 900
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'

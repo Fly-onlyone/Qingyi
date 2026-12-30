@@ -32,7 +32,7 @@ try {
 ```
 
 `pwsh <skill>/scripts/hidden-desktop.ps1 -Script shots.ps1` runs that script on a desktop of its
-own, which nobody sees. Run it in the background with a generous `-TimeoutSec`. Starting the app is
+own, which nobody sees. Run it in the background. Starting the app is
 what takes time, a picture about a second: start it once for each data folder or theme, not once for
 each picture.
 
@@ -54,6 +54,7 @@ debug build or an undocumented option, and are worth keeping: the next feature n
 ## Reaching the awkward states
 
 - **long, many, empty:** three data folders that the script writes, not clicks.
+- **hover:** posted mouse moves reach GPUI and Win32, not WPF. There a test hook sets the state.
 - **zoom:** the app's own zoom. In a web page, 200 % is a window of half the width at
   `deviceScaleFactor: 2`.
 - **crowded:** open every pane first, then set the smallest size at which they are all still open.

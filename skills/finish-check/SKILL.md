@@ -39,11 +39,12 @@ the sheet while a row is open.
 1. **Write one capture script** that takes all pictures in one run, because every fix makes the
    old ones worthless. How, for each stack, without taking the user's focus:
    [references/capture.md](references/capture.md).
-2. **`states`:** a picture of its own for each. `skip` is only for a state that the app cannot be
+2. **`states`:** a picture of its own for each, or several ("open.png, tooltip.png"). `skip` is only for a state that the app cannot be
    in ("the app has no zoom"). A state that is hard to reach gets a test hook.
 3. **`places`:** where the feature is found in each, or why it does not belong there.
 4. **`left_out`:** everything that was asked for, settled or to be expected and is missing,
-   simpler, faked or not tried. This list is what the user reads first.
+   simpler, faked or not tried. The user reads this first: one short line each, in words that a user
+   of the app understands, what they would miss most on top. The sheet shows seven and folds the rest.
 
 ## 3. A second agent looks
 
@@ -51,21 +52,22 @@ Start a fresh agent that did not build the feature (not a fork), on a model that
 well, with this brief and nothing about how the work went:
 
 > You did not build this. Open every picture named in `<folder>/check.json`, those under `chosen`
-> too, before you read any code. Look for what a demanding user would send back: cut-off
-> or overlapping text, uneven edges and gaps, weak contrast, effects too dim to notice, empty
-> areas, missing icons, things that look different from their neighbours, and each difference from
-> the chosen picture. Then fill in `check.json`: for each row of `settled` and `taste` a `verdict`
-> ("yes", "no" or "n/a") and the `proof` (the picture and what it shows; for what a picture cannot
-> show, `file:line`). Write into `findings` one entry for each fault: `{"picture", "finding",
-> "outcome": ""}`. A skipped state or place whose reason does not convince you is a finding, and so
-> is a thing that `left_out` does not admit. Change nothing else.
+> too, before you read any code. Look for what a demanding user would send back: cut-off or
+> overlapping text, uneven edges and gaps, weak contrast, effects too dim to notice, empty areas,
+> missing icons, things that look different from their neighbours, and each difference from the
+> chosen picture. Faults, not ideas for more; what `settled` says is decided.
+> Then fill in `check.json` and change nothing else. For each row of `settled` and `taste` write a
+> `verdict` ("yes", "no" or "n/a") and the `proof`: the picture and what it shows, or `file:line`
+> for what a picture cannot show. Into `findings` go the faults that the user would notice first, at
+> most 12: `{"picture", "finding", "outcome": ""}`. A skipped state or place whose reason does not
+> convince you is a finding, and so is a thing that `left_out` does not admit.
 
 ## 4. Fix, then build the sheet
 
 1. Fix every finding and every "no", and look for the same fault in the rest of the feature.
-2. Rebuild, run the capture script again, and let the same agent look at the new pictures. It sets
-   the outcomes: "fixed", or it stays open. After two rounds, what is still open becomes "left
-   out: <why>".
+2. Rebuild, run the capture script again, and let the same agent look once more. It only decides
+   whether each finding is fixed and whether a fix broke something, and sets the outcomes. There
+   is no third look: what is still open you fix ("fixed, not seen again") or leave ("left out: <why>").
 3. `python <skill>/scripts/sheet.py build <folder>` lists the gaps, or writes `sheet.html`.
 
 The check is over when `sheet.py build` ends with exit code 0. Give the user the link to the
