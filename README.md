@@ -12,6 +12,7 @@
   - **ENHANCED mode** compares dependencies, structure, and patterns against existing docs and prompts before adding gaps.
   - Auto-detects project type from build files (`package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, etc.).
 - **Reusable skills** (auto-discovered by Claude Code):
+  - `choose-look` — Before a visible feature is built: two or three versions that differ in structure, in the running app and side by side on one page, or a picture-by-picture comparison with a model app that you named; what you choose is written down as a picture and a list that the builder and the reviewer read
   - `clean-vm-test` — Install a Windows package into a clean Hyper-V guest, drive it by keyboard and mouse, check the app's log after every case, hunt for bugs beyond the scripted cases, make room for the guest on a host that is short of memory without closing or asking for anything, keep screenshots and a recording, and publish the report as a Claude Artifact
   - `commit` — Conventional commits (asks before push)
   - `commit-push` — Autonomous commit + push
@@ -19,6 +20,7 @@
   - `merge-worktree-no-commit` — Land worktree changes via stash, leaving WIP uncommitted
   - `watch-merge-worktree` — Watch the other Claude Code sessions working in worktrees, relay what they need from you, and run `merge-worktree` once all are done, with an optional shutdown, sleep or hibernation after the merge
   - `fetch-notion-tasks` — Notion task retrieval, description rewriting, and parallel execution across one worktree per task
+  - `finish-check` — Before a visible feature is called finished: a fixed list of states and places, a second agent that looks at the pictures, a list of what was left out, and one page of numbered pictures with a comment box under each, so that you comment once; a script refuses the page while something is open. Reads your own rules for looks from a taste file when you have one
   - `free-memory` — When a build, a test, a guest or a background task runs short of memory, solve it without the user: find which limit was hit, make the job smaller, give up what the session itself holds, trim working sets (nothing is closed), wait and try again; asking the user to close a program is the last step
   - `remove-deadcode` — Systematic dead-code detection
   - `rewrite-history` — Edit old commit messages via `git-filter-repo`
@@ -63,6 +65,7 @@ Install only what the skills you use need.
 | `ship-release`                            | Git; GitHub CLI (`gh`); PowerShell 7 (`pwsh`); the `watch-merge-worktree` scripts' needs; for a guest test, the `clean-vm-test` needs; for the power action, the `sleep` or `shutdown` needs |
 | `sleep`, `shutdown`                       | Windows; PowerShell 7 (`pwsh`)                                                                       |
 | `free-memory`                             | For its script: Windows; PowerShell 7 (`pwsh`). The steps themselves apply on any system              |
+| `choose-look`, `finish-check`             | Python 3.11 or newer (no packages); for the capture scripts: Windows and PowerShell 7 (`pwsh`); for web pages, a headless browser such as Playwright's |
 | `clean-vm-test`                           | Windows host with Hyper-V; account in "Hyper-V Administrators"; Windows ADK (`oscdimg`); optional `ffmpeg` |
 | `commit`, `commit-push`, `merge-worktree`, `merge-worktree-no-commit`, `setup-permission` | Git only                                                     |
 | `no-claude-attribution` hook              | Node.js (`node` on the PATH); without it the hook fails open and every commit goes through          |

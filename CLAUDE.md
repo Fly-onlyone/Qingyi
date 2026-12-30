@@ -55,6 +55,9 @@ When adding an option, declare it in `plugin.json`, reference it in the skill, a
   (ship-release uses the scripts of `watch-merge-worktree`, `sleep` and `shutdown` this way; ship-pr and
   watch-merge-worktree use the `power.ps1` of `sleep` and `shutdown` for their power step; free-memory uses the
   host-memory functions of clean-vm-test's `Vm.ps1`, which stay there because projects copy that file).
+- `choose-look` uses `sheet.py` and `references/capture.md` of `finish-check`; `finish-check` keeps them. `sheet.py`
+  reads the bullets under "## Settled" of a `look.md` and every top-level bullet of a taste file as rows to answer, so
+  keep both formats, and write what is not a rule in a taste file as a paragraph.
 - A memory shortage is solved by the agent: skills point to `free-memory`, where asking the user to close a program is
   the last step. Do not write "ask the user" or "close programs" as an earlier step into any skill.
 - `sleep` and `shutdown` each own a `power.ps1` and a `watchdog.ps1`. Parts of them are twins and must stay identical:
@@ -69,7 +72,8 @@ When adding an option, declare it in `plugin.json`, reference it in the skill, a
 - A new skill goes in the skill lists of `plugin.json`, `marketplace.json` (description and keywords) and the README
   (features list and the Per-Skill Dependencies table).
 - `~/.claude/CLAUDE.md` imports `global-instructions/CLAUDE.md` with `@`, not a symlink because Windows refused to
-  open that one ("untrusted mount point"), so an edit there applies to every new session on this machine. The scripts
+  open that one ("untrusted mount point"), so an edit there applies to every new session on this machine. Its files
+  `ui-taste.md` and `coding-skills.md` are read on demand, through a line that points to them. The scripts
   it calls live in `global-instructions/scripts/`, and it names them by their full path in `D:/Qingyi`.
 - `hooks/hooks.json` holds the plugin's hooks; their scripts run with Node. Test one by piping a sample PreToolUse
   input (`{"tool_name":…,"tool_input":…,"cwd":…}`) into it, and live with `claude -p --plugin-dir <Qingyi>`.

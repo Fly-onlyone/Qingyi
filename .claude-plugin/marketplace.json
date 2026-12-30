@@ -13,7 +13,7 @@
     {
       "name": "qingyi",
       "source": "./",
-      "description": "Enhanced /qingyi:project-init command, reusable skills (clean-vm-test, commit, commit-push, Sentry, merge-worktree, merge-worktree-no-commit, fetch-notion-tasks, free-memory, remove-deadcode, rewrite-history, secure-browsing, setup-permission, ship-pr, ship-release, shutdown, sleep, temp-style-editor, tool-review, usage-review, watch-merge-worktree), and a hook that refuses commits and pull requests carrying Claude's co-author trailer.",
+      "description": "Enhanced /qingyi:project-init command, reusable skills (choose-look, clean-vm-test, commit, commit-push, Sentry, merge-worktree, merge-worktree-no-commit, fetch-notion-tasks, finish-check, free-memory, remove-deadcode, rewrite-history, secure-browsing, setup-permission, ship-pr, ship-release, shutdown, sleep, temp-style-editor, tool-review, usage-review, watch-merge-worktree), and a hook that refuses commits and pull requests carrying Claude's co-author trailer.",
       "version": "6.8.1",
       "author": {
         "name": "Fly"
@@ -26,6 +26,8 @@
         "claude-md",
         "rules",
         "configuration",
+        "choose-look",
+        "design-versions",
         "clean-vm-test",
         "hyper-v",
         "installer-test",
@@ -39,6 +41,8 @@
         "worktree",
         "fetch-notion-tasks",
         "notion",
+        "finish-check",
+        "ui-polish",
         "free-memory",
         "out-of-memory",
         "remove-deadcode",
