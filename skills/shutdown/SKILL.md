@@ -45,9 +45,9 @@ A shutdown fits when everything is finished and saved.
 | "not before 22:00", "not earlier than 10PM", "at 22:00" | One of the two rows above, with the time: "With a time" below |
 | "now" | Sections 4 and 5 at once |
 
-A session that reaches its usage limit is cut off. It cannot run a last step. Only something that runs outside the session can act then; that is the watchdog.
+A session that reaches its usage limit is cut off. It cannot run a last step. Only something that runs outside the session can act then; that is the watchdog. When the session goes on after the reset, the work is not over and the watchdog waits for it (section 6). Say so when you arm it for "or when you run out of usage": the machine then stays on until the reset.
 
-When the harness says the usage limit is reached and a short allowance remains: finish the piece in hand, write the summary, and, if the request covers this case, run the action as the last call. Without a watchdog that is the only chance. When you plan to go on after the reset instead, the work is not over: declare the pause (section 6).
+When the harness says the usage limit is reached and a short allowance remains: finish the piece in hand and write the summary. When this session goes on after the reset (section 6), end the turn there. When it does not, and the request covers this case, run the action as the last call. Without a watchdog that is the only chance.
 
 ### With a time
 
@@ -81,7 +81,7 @@ pwsh -NoProfile -File <skill>/scripts/power.ps1
 - It stays for the countdown and keeps the machine awake through it. The call normally never comes back: the machine goes down first. An exit code the tool shows at that moment (4, for one) is Windows ending the script, not a refusal.
 - `-Reason "<one short sentence>"` is shown in the notice.
 - It refuses while a Hyper-V guest is not off (exit code 10).
-- It refuses while another Claude Code session still works: in a turn, or waiting for a background command of its own (exit code 11), and while one pauses until a time it gave (section 6). It names the sessions. Helper sessions of other tools (memory observers, viewers) do not count. Never leave a session out to get past the refusal. When nobody is there to answer, start the watchdog (section 6) and end the turn: it waits for them.
+- It refuses while another Claude Code session still works: in a turn, or waiting for a background command of its own (exit code 11), and while one pauses at its usage limit (section 6). It names the sessions. Helper sessions of other tools (memory observers, viewers) do not count. Never leave a session out to get past the refusal. When nobody is there to answer, start the watchdog (section 6) and end the turn: it waits for them.
 - `-DryRun` shows what it would do and changes nothing. Use it to test.
 
 When a watchdog is running, stop it first (section 6), so that it does not start a second countdown.
@@ -104,7 +104,7 @@ Stopped means between two turns with nothing running. A turn that runs is work, 
 |---|---|
 | `-Start` | Starts it; replaces one that runs, also a sleep watchdog. Starts also while a guest runs or another session works, and says so |
 | `-Start -NotBefore "<yyyy-MM-dd HH:mm>"` | Starts it, and nothing happens before that time, also when the session crashed or was closed |
-| `-PauseUntil <HH:mm>` | Declares a pause of this session (below). Needs no watchdog |
+| `-PauseUntil <HH:mm>` | Declares that this session goes on by a timer (below). Needs no watchdog |
 | `-EndPause` | Takes the pause back |
 | `-Status` | Says whether one runs (of this skill or of `qingyi:sleep`), for which session and action, its time, and which sessions pause |
 | `-Stop` | Stops it, whichever skill started it |
@@ -112,21 +112,26 @@ Stopped means between two turns with nothing running. A turn that runs is work, 
 
 Its log is `qingyi-power-watchdog.log` in the Claude Code config folder (`~/.claude`). It shares that log and its state file with the sleep skill's watchdog, so only one of the two runs at a time.
 
-### A pause for the usage limit
+### A pause at the usage limit
 
-A session that stops because the 5-hour limit is nearly used, and that set a one-shot `CronCreate` to go on after the reset, has not ended. To the watchdog it looks stopped: Claude Code's record of a session lists only timers that already ran. So declare the pause, as the last command before the turn ends, with the run time that `CronCreate` gave back:
+A session that waits for its limit to reset and then goes on has not ended. Until ten minutes after the time it goes on, no watchdog acts, whichever session it watches, and `power.ps1` of another session refuses (exit code 11). After that it counts as before, so one that never came back holds the machine no longer. There are two kinds:
+
+- **Claude Code's own wait** ("Continuing automatically at 3:45pm"), in an interactive session with a claude.ai login. The scripts read it from the transcript. Nothing to do.
+- **A timer that the session set itself**, a one-shot `CronCreate` for after the reset. The scripts cannot see it: Claude Code's record of a session lists only timers that already ran. Declare it, as the last command before the turn ends, with the run time that `CronCreate` gave back, also when this session has no watchdog, because another one may have:
 
 ```
 pwsh -NoProfile -File <skill>/scripts/watchdog.ps1 -PauseUntil <HH:mm>
 ```
 
-- Until ten minutes after that time no watchdog acts, whichever session it watches, and `power.ps1` of another session refuses (exit code 11). So declare it also when this session has no watchdog: another one may have. A session that does not declare its pause cannot be seen.
-- After that the session counts as before. One that never came back holds the machine no longer.
-- The pause holds only while the session runs, since its timer ends with it.
-- An armed watchdog keeps the machine awake through the pause. The declaration alone does not.
-- When the session goes on early or the timer is deleted, run `-EndPause`.
+When the session goes on early or the timer is deleted, run `-EndPause`.
 
-A session that is cut off with nothing planned after the reset is no pause: the watchdog acts, as the user asked.
+No pause, so the watchdog acts as the user asked:
+
+- the session was closed or crashed: its wait and its timer ended with it;
+- its wait was cancelled or is switched off, or the reset is more than a day away (a weekly limit);
+- a background session, a `-p` run or a session behind an API gateway, which have no wait of their own, with no timer declared.
+
+An armed watchdog keeps the machine awake through a pause; a declaration alone does not. When the machine slept past the time the session was to go on, the request is over.
 
 ### What to know about it
 
@@ -162,7 +167,7 @@ Do all that apply, then tell the user in one line that nothing is armed any more
 - Windows put the idle machine to sleep in the middle of the 120-second countdown, because the call had returned and nothing kept the machine awake. `power.ps1` stays for the countdown.
 - Sessions raised `-IdleMinutes` to 45 and 120 to cover background jobs, and one put the start off for two hours because a guest was running. Neither is needed any more: a background command counts as work, and the watchdog starts while a guest runs.
 - The user said "don't shutdown earlier than 10PM". There was no option for it, so the session raised `-IdleMinutes` to 60 and left a background command that started the watchdog again at 22:00. `-NotBefore` does that now.
-- A session that waited for its usage limit to reset, with a timer set to go on, counted as stopped: the watchdog would have acted in the middle of the work. It declares the pause now (section 6).
+- A session that waited for its usage limit to reset, with a timer set to go on, counted as stopped: the watchdog would have acted in the middle of the work. The scripts now see Claude Code's own wait, and the session declares a timer (section 6).
 
 ## Additional Resources
 

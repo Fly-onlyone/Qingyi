@@ -13,7 +13,7 @@
 # hours later: its last line says when, and for how long it was asleep.
 #
 # Exit codes: 0 done (or, with -DryRun, would be done), 10 a Hyper-V guest is
-# not off, 11 another Claude Code session pauses until a time it gave, or still
+# not off, 11 another Claude Code session pauses at its usage limit, or still
 # works (the second only with -WaitForOthers), 12 called off because the
 # session works again (-StopWhenBusy), 1 anything else.
 param(
@@ -23,7 +23,7 @@ param(
     # Why, in one short sentence, for the notice on the screen.
     [ValidateLength(1, 120)][string]$Reason = "The work is finished.",
     # Refuse while another Claude Code session still works. Without it only one
-    # that waits for a timer of its own counts: a sleep just pauses the rest.
+    # that pauses at its usage limit counts: a sleep just pauses the rest.
     [switch]$WaitForOthers,
     # The session that asks. It is not one of the "other sessions".
     [string]$SessionId = $env:CLAUDE_CODE_SESSION_ID,
@@ -60,28 +60,90 @@ function Get-LiveSession {
     }
 }
 
-# The running sessions that pause and go on by themselves: a session that waits
-# for its usage limit to reset said so with "watchdog.ps1 -PauseUntil", which
-# leaves a note with the time. A note holds only while its session runs, since
-# the timer that wakes the session ends with it, and only until shortly after
-# the time given.
-function Get-PausedSession {
-    foreach ($session in Get-LiveSession) {
-        $note = Join-Path $config "qingyi-power-pauses/$($session.sessionId).json"
-        if (-not (Test-Path $note)) { continue }
-        try { $pause = Get-Content $note -Raw | ConvertFrom-Json } catch { continue }
-        if ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -lt $pause.holdUntil) {
-            [pscustomobject]@{
-                sessionId = $session.sessionId
-                name      = if ($session.name) { $session.name } else { $session.sessionId }
-                until     = $pause.until
-                counts    = $pause.counts
+# Until when a session waits for its usage limit to reset, or $null. Claude Code
+# continues such a session by itself (interactive ones with a claude.ai login),
+# and says so with a line in the transcript, which is the only trace: "Usage
+# limit reached (dot) set to continue automatically at 11:40am". The wait is over
+# when Claude answered after that line, when it was cancelled, and when the
+# session was closed and resumed since.
+$limitWaits = @{}
+function Get-LimitWait {
+    param($Session)
+    $projects = Join-Path $config "projects"
+    if (-not (Test-Path $projects)) { return }
+    # Not Get-ChildItem with "projects/*/...": that takes seconds with 200 projects.
+    $file = [IO.Directory]::GetDirectories($projects) | ForEach-Object { [IO.FileInfo]"$_/$($Session.sessionId).jsonl" } |
+        Where-Object Exists | Sort-Object LastWriteTime | Select-Object -Last 1
+    if (-not $file) { return }
+    $known = $limitWaits[$file.FullName]
+    if (-not $known -or $known.length -ne $file.Length) {
+        $line = $null
+        # The end is enough: hardly anything is written during a wait.
+        $stream = [IO.File]::Open($file.FullName, "Open", "Read", "ReadWrite, Delete")
+        try {
+            [void]$stream.Seek([Math]::Max(0, $stream.Length - 2MB), "Begin")
+            $end = [IO.StreamReader]::new($stream).ReadToEnd()
+        } finally { $stream.Dispose() }
+        if ($end.Contains(' automatically at ')) {
+            foreach ($text in $end.Split("`n")) {
+                if ($text.Contains(' automatically at ') -and $text -match '"content":"(Usage limit reached|<local-command-stdout>Claude Code will continue automatically)') {
+                    $line = $text
+                } elseif ($text -match '"content":"(Automatic continue (cancelled|stopped)|Usage limit reset)') {
+                    $line = $null
+                } elseif ($text.Contains('"type":"assistant"') -and $text.Contains('"isSidechain":false') -and
+                    -not $text.Contains('"isApiErrorMessage":true') -and -not $text.Contains('"model":"<synthetic>"')) {
+                    $line = $null
+                }
             }
         }
+        $known = @{ length = $file.Length; said = $null; at = $null }
+        if ($line -and $line -match ' automatically at (?<at>(?<day>[A-Z][a-z]{2} \d{1,2}, )?(\d{1,2}(:\d\d)?[ap]m|\d{1,2}:\d\d))') {
+            $day = $Matches.day
+            $at = [DateTime]::MinValue
+            $formats = [string[]]("h:mmtt", "htt", "H:mm", "MMM d, h:mmtt", "MMM d, htt", "MMM d, H:mm")
+            if ([DateTime]::TryParseExact($Matches.at, $formats, [cultureinfo]::InvariantCulture, "None", [ref]$at) -and $line -match '"timestamp":"([^"]+)"') {
+                $said = [DateTimeOffset]::Parse($Matches[1], [cultureinfo]::InvariantCulture).LocalDateTime
+                if (-not $day) { $at = $said.Date + $at.TimeOfDay }
+                if ($at -lt $said) { $at = if ($day) { $at.AddYears(1) } else { $at.AddDays(1) } }
+                $known.said = $said
+                $known.at = $at
+            }
+        }
+        $limitWaits[$file.FullName] = $known
+    }
+    if ($known.at -and [DateTimeOffset]::FromUnixTimeMilliseconds([long]$Session.startedAt).LocalDateTime -le $known.said) { $known.at }
+}
+
+# The running sessions that pause and go on by themselves: one that Claude Code
+# continues when its usage limit resets, and one that set a timer and said so
+# with "watchdog.ps1 -PauseUntil", which leaves a note. A pause holds only while
+# its session runs, since the wait and the timer end with it, only until shortly
+# after its time, and never for more than a day ahead.
+function Get-PausedSession {
+    foreach ($session in Get-LiveSession) {
+        $pauses = @()
+        $note = Join-Path $config "qingyi-power-pauses/$($session.sessionId).json"
+        if (Test-Path $note) {
+            try { $pause = Get-Content $note -Raw | ConvertFrom-Json; $pauses += @{ at = [DateTimeOffset]::FromUnixTimeSeconds($pause.at).LocalDateTime; margin = $pause.margin } } catch { $pause = $null }
+        }
+        if ($session.status -ne "busy") {
+            try { $at = Get-LimitWait -Session $session; if ($at) { $pauses += @{ at = $at; margin = 10 } } } catch { $at = $null }
+        }
+        $now = [DateTime]::Now
+        $pauses | Where-Object { $now -lt $_.at.AddMinutes($_.margin) -and $_.at -lt $now.AddHours(24) } |
+            Sort-Object { $_.at.AddMinutes($_.margin) } | Select-Object -Last 1 | ForEach-Object {
+                [pscustomobject]@{
+                    sessionId = $session.sessionId
+                    name      = if ($session.name) { $session.name } else { $session.sessionId }
+                    at        = $_.at
+                    until     = $_.at.ToString("yyyy-MM-dd HH:mm")
+                    counts    = $_.at.AddMinutes($_.margin).ToString("yyyy-MM-dd HH:mm")
+                }
+            }
     }
 }
 
-# A session that pauses needs the machine on at the time it gave, or its timer
+# A session that pauses needs the machine on when it is to go on, or its timer
 # does not fire. So it holds the action back, a sleep too.
 function Assert-NoPause {
     param([string]$Except)
