@@ -4,6 +4,8 @@
 # out of usage", where the session may not be there any more to do it itself.
 #
 #   pwsh -NoProfile -File <skill>/scripts/watchdog.ps1 -Start -Action Sleep
+#   pwsh -NoProfile -File <skill>/scripts/watchdog.ps1 -Start -Action Sleep -NotBefore 22:00
+#   pwsh -NoProfile -File <skill>/scripts/watchdog.ps1 -PauseUntil 03:05
 #   pwsh -NoProfile -File <skill>/scripts/watchdog.ps1 -Status
 #   pwsh -NoProfile -File <skill>/scripts/watchdog.ps1 -Stop
 #
@@ -14,6 +16,10 @@
 # are not waited for, unless -WaitForOthers says so: sleep and hibernation only
 # pause them.
 #
+# A session that pauses and goes on by itself, as at a usage limit that resets,
+# says so with -PauseUntil. Every watchdog on this machine then leaves it alone
+# until that time, whichever session it watches.
+#
 # It cannot tell "finished" from "stopped to ask a question": both are a
 # session that has stopped. One watchdog at a time, shared with the shutdown
 # skill's watchdog: both use the same state file, so -Status and -Stop here see
@@ -22,6 +28,11 @@ param(
     [switch]$Start,
     [switch]$Stop,
     [switch]$Status,
+    # This session ends its turn now and goes on by itself at this time: "HH:mm",
+    # the next time the clock shows it, or "yyyy-MM-dd HH:mm". Needs no watchdog.
+    [string]$PauseUntil,
+    # Take that back: the session went on early, or will not go on.
+    [switch]$EndPause,
     # Internal: the watching loop itself. -Start runs it in a process of its own.
     [switch]$Run,
     [ValidateSet("Sleep", "Hibernate")][string]$Action,
@@ -34,8 +45,12 @@ param(
     # command that runs both count as work, so the default covers them: do not
     # raise it for a long build.
     [ValidateRange(1, 240)][int]$IdleMinutes = 10,
+    # Do nothing before this time, whatever happens to the session. Written like
+    # -PauseUntil; a full date in the past means no wait.
+    [string]$NotBefore,
     # How long after the session stopped the watchdog keeps waiting for what
     # holds the action back (a background command, a guest, another session).
+    # The clock stands still before -NotBefore and while a session pauses.
     # Then it ends without acting, and the machine follows its own power plan.
     [ValidateRange(2, 1440)][int]$GiveUpMinutes = 240,
     [ValidateRange(30, 540)][int]$DelaySeconds = 120,
@@ -44,7 +59,10 @@ param(
     [switch]$DryRun,
     # Internal, for tests: a pause between two looks that is longer than this
     # means the machine was asleep.
-    [ValidateRange(1, 3600)][int]$GapSeconds = 120
+    [ValidateRange(1, 3600)][int]$GapSeconds = 120,
+    # Internal, for tests: how long after -PauseUntil the session may still come
+    # back before it counts as stopped.
+    [ValidateRange(1, 60)][int]$PauseMarginMinutes = 10
 )
 $ErrorActionPreference = "Stop"
 
@@ -57,11 +75,27 @@ $passOn = @(if ($Action) { "-Action", $Action }; if ($WaitForOthers) { "-WaitFor
 $config = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $HOME ".claude" }
 $stateFile = Join-Path $config "qingyi-power-watchdog.json"
 $logFile = Join-Path $config "qingyi-power-watchdog.log"
+$pauseFolder = Join-Path $config "qingyi-power-pauses"
 $power = Join-Path $PSScriptRoot "power.ps1"
 
 function Add-LogEntry {
     param([string]$Text)
     Add-Content -Path $logFile -Value "$([DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss')) $Text"
+}
+
+# A time as the user gives it. A time of day is the next one to come: "01:00"
+# said at 22:00 is tomorrow.
+function ConvertTo-Time {
+    param([string]$Text)
+    $culture = [cultureinfo]::InvariantCulture
+    $time = [DateTime]::MinValue
+    if ([DateTime]::TryParseExact($Text, [string[]]("HH:mm", "H:mm"), $culture, "None", [ref]$time)) {
+        $time = [DateTime]::Today + $time.TimeOfDay
+        if ($time -le [DateTime]::Now) { $time = $time.AddDays(1) }
+        return $time
+    }
+    if ([DateTime]::TryParseExact($Text, [string[]]("yyyy-MM-dd HH:mm", "yyyy-MM-dd HH:mm:ss"), $culture, "None", [ref]$time)) { return $time }
+    throw "cannot read the time '$Text': write HH:mm (24 hours) or yyyy-MM-dd HH:mm"
 }
 
 # The watchdog on record, or $null. A record whose process is gone, or is some
@@ -91,6 +125,27 @@ function Get-LiveSession {
     foreach ($file in Get-ChildItem (Join-Path $config "sessions") -Filter *.json -ErrorAction SilentlyContinue) {
         try { $record = Get-Content $file.FullName -Raw | ConvertFrom-Json } catch { continue }
         if ($record.pid -and (Get-Process -Id $record.pid -ErrorAction SilentlyContinue)) { $record }
+    }
+}
+
+# The running sessions that pause and go on by themselves: a session that waits
+# for its usage limit to reset said so with "watchdog.ps1 -PauseUntil", which
+# leaves a note with the time. A note holds only while its session runs, since
+# the timer that wakes the session ends with it, and only until shortly after
+# the time given.
+function Get-PausedSession {
+    foreach ($session in Get-LiveSession) {
+        $note = Join-Path $config "qingyi-power-pauses/$($session.sessionId).json"
+        if (-not (Test-Path $note)) { continue }
+        try { $pause = Get-Content $note -Raw | ConvertFrom-Json } catch { continue }
+        if ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -lt $pause.holdUntil) {
+            [pscustomobject]@{
+                sessionId = $session.sessionId
+                name      = if ($session.name) { $session.name } else { $session.sessionId }
+                until     = $pause.until
+                counts    = $pause.counts
+            }
+        }
     }
 }
 
@@ -125,8 +180,10 @@ function Clear-State {
 
 if ($Status) {
     $state = Get-Watchdog
-    if (-not $state) { "no watchdog is running"; return }
-    "watchdog running (process $($state.pid)): $($state.action) once session $($state.sessionId) has stopped for $($state.idleMinutes) minutes$(if ($state.dryRun) { ' (dry run)' }); started $($state.startedAt)"
+    if (-not $state) { "no watchdog is running" } else {
+        "watchdog running (process $($state.pid)): $($state.action) once session $($state.sessionId) has stopped for $($state.idleMinutes) minutes$(if ($state.notBefore) { ", not before $($state.notBefore)" })$(if ($state.dryRun) { ' (dry run)' }); started $($state.startedAt)"
+    }
+    Get-PausedSession | ForEach-Object { "session $($_.name) pauses until $($_.until); it holds every action back until $($_.counts)" }
     return
 }
 
@@ -136,6 +193,35 @@ if ($Stop) {
 }
 
 if (-not $SessionId) { throw "no session to watch: pass -SessionId (CLAUDE_CODE_SESSION_ID is not set)" }
+
+$note = Join-Path $pauseFolder "$SessionId.json"
+if ($EndPause) {
+    if (Test-Path $note) { Remove-Item $note -Force; "the pause of this session is taken back" } else { "this session had no pause" }
+    return
+}
+
+if ($PauseUntil) {
+    $until = ConvertTo-Time $PauseUntil
+    if ($until -le [DateTime]::Now) { throw "the pause would end in the past: $PauseUntil" }
+    # A slip in the date must not hold the machine for days.
+    if ($until -gt [DateTime]::Now.AddHours(24)) { throw "a pause is at most 24 hours: $PauseUntil" }
+    if (-not (Get-LiveSession | Where-Object { $_.sessionId -eq $SessionId })) { throw "session $SessionId is not running here, so its pause would hold nothing" }
+    $counts = $until.AddMinutes($PauseMarginMinutes)
+    [void](New-Item -ItemType Directory -Force $pauseFolder)
+    # Notes whose time is long over have no reader left.
+    Get-ChildItem $pauseFolder -Filter *.json | Where-Object { $_.LastWriteTime -lt [DateTime]::Now.AddDays(-2) } | Remove-Item -Force
+    [ordered]@{
+        until     = $until.ToString("yyyy-MM-dd HH:mm")
+        counts    = $counts.ToString("yyyy-MM-dd HH:mm")
+        holdUntil = ([DateTimeOffset]$counts).ToUnixTimeSeconds()
+    } | ConvertTo-Json | Set-Content $note
+    "pause noted until $($until.ToString('yyyy-MM-dd HH:mm')): until $($counts.ToString('yyyy-MM-dd HH:mm')) no watchdog and no power.ps1 of another session puts this machine down while this session runs. After that the session counts as stopped, unless it works."
+    return
+}
+
+# From here on a full date: "22:00" must not move to the next day later.
+$earliest = if ($NotBefore) { ConvertTo-Time $NotBefore } else { [DateTime]::MinValue }
+$earliestText = if ($NotBefore) { $earliest.ToString("yyyy-MM-dd HH:mm:ss") -replace ":00$" }
 
 if ($Start) {
     if ($GiveUpMinutes -le $IdleMinutes) { throw "-GiveUpMinutes ($GiveUpMinutes) must be more than -IdleMinutes ($IdleMinutes)" }
@@ -152,6 +238,7 @@ if ($Start) {
     $arguments = @("-NoProfile", "-File", "`"$PSCommandPath`"", "-Run") + $passOn +
         @("-SessionId", $SessionId, "-IdleMinutes", $IdleMinutes, "-GiveUpMinutes", $GiveUpMinutes,
             "-GapSeconds", $GapSeconds, "-DelaySeconds", $DelaySeconds, "-Reason", "`"$($Reason.Replace('"', "'"))`"")
+    if ($NotBefore) { $arguments += "-NotBefore", "`"$earliestText`"" }
     if ($DryRun) { $arguments += "-DryRun" }
     $process = Start-Process pwsh -ArgumentList $arguments -WindowStyle Hidden -PassThru
     [ordered]@{
@@ -160,12 +247,13 @@ if ($Start) {
         sessionId     = $SessionId
         idleMinutes   = $IdleMinutes
         giveUpMinutes = $GiveUpMinutes
+        notBefore     = $earliestText
         dryRun        = [bool]$DryRun
         startedAt     = [DateTime]::Now.ToString("yyyy-MM-dd HH:mm:ss")
     } | ConvertTo-Json | Set-Content $stateFile
-    Add-LogEntry "started (process $($process.Id)): $actionName once session $SessionId has stopped for $IdleMinutes minutes$(if ($DryRun) { ' (dry run)' })"
-    "watchdog started (process $($process.Id)): $($actionName.ToLowerInvariant()) once this session has stopped for $IdleMinutes minutes. It keeps the machine awake until then. Stop it with -Stop. Log: $logFile"
-    "A question or a permission prompt left open counts as stopped: $IdleMinutes minutes later the action starts. A turn of this session during its wait of $DelaySeconds seconds calls it off."
+    Add-LogEntry "started (process $($process.Id)): $actionName once session $SessionId has stopped for $IdleMinutes minutes$(if ($NotBefore) { ", not before $earliestText" })$(if ($DryRun) { ' (dry run)' })"
+    "watchdog started (process $($process.Id)): $($actionName.ToLowerInvariant()) once this session has stopped for $IdleMinutes minutes$(if ($NotBefore) { ", not before $earliestText" }). It keeps the machine awake until then. Stop it with -Stop. Log: $logFile"
+    "A question or a permission prompt left open counts as stopped: $IdleMinutes minutes later the action starts$(if ($NotBefore) { ', if the time has come' }). A turn of this session during its wait of $DelaySeconds seconds calls it off."
     if ($refusal -ne 0) { "note: right now power.ps1 would refuse ($check). The watchdog waits for that to pass, up to $GiveUpMinutes minutes after the session stops." }
     return
 }
@@ -202,10 +290,20 @@ while ($true) {
 
     $mine = @(Get-LiveSession) | Where-Object { $_.sessionId -eq $SessionId } | Select-Object -First 1
     $phase = if (-not $mine) { "not running" } else { "$($mine.status)" }
+    $paused = @(Get-PausedSession)
+    $myPause = $paused | Where-Object { $_.sessionId -eq $SessionId } | Select-Object -First 1
+    if ($myPause -and $phase -ne "busy") { $phase = "paused until $($myPause.until)" }
     if ($phase -eq "busy") {
         $stoppedSince = $null
         $idleSince = $null
         $refused = $null
+    } elseif ($myPause) {
+        # It planned to go on: the work is not over. If it does not, it counts
+        # as stopped when the note runs out.
+        $stoppedSince = $null
+        $idleSince = $null
+        $refused = $null
+        if ($lastPhase -ne $phase) { Add-LogEntry "session pauses until $($myPause.until) and goes on then; not counting before $($myPause.counts)" }
     } elseif ($phase -eq "shell") {
         # Between two turns, with a background command of the session still
         # running. That is work: the session goes on when the command ends.
@@ -221,7 +319,18 @@ while ($true) {
     }
     $lastPhase = $phase
 
-    if ($idleSince -and ($now - $idleSince).TotalMinutes -ge $IdleMinutes) {
+    # The time to give up starts when the user's time has come and no other
+    # session pauses: both can last longer than -GiveUpMinutes.
+    $early = [DateTime]::Now -lt $earliest
+    if ($stoppedSince -and ($early -or $paused)) { $stoppedSince = $now }
+
+    if ($early -and $idleSince -and ($now - $idleSince).TotalMinutes -ge $IdleMinutes) {
+        $answer = "nothing happens before $earliestText"
+        if ($answer -ne $refused) {
+            Add-LogEntry "not yet: $answer"
+            $refused = $answer
+        }
+    } elseif ($idleSince -and ($now - $idleSince).TotalMinutes -ge $IdleMinutes) {
         # Ask first, with a dry run: a refusal for a guest or another session
         # is waited out.
         $answer = (Invoke-Power -Probe) -join " "

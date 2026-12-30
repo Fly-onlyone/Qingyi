@@ -58,14 +58,16 @@ When adding an option, declare it in `plugin.json`, reference it in the skill, a
 - A memory shortage is solved by the agent: skills point to `free-memory`, where asking the user to close a program is
   the last step. Do not write "ask the user" or "close programs" as an earlier step into any skill.
 - `sleep` and `shutdown` each own a `power.ps1` and a `watchdog.ps1`. Parts of them are twins and must stay identical:
-  `Assert-NoGuest`, `Get-LiveSession` and `Get-BusyPeer` in both `power.ps1` (between the two marker comments), and
-  everything below the marker comment in both `watchdog.ps1` (only the header, the parameters and `$passOn` differ).
-  `Enable-KeepAwake` is the same in both `watchdog.ps1` and in the shutdown `power.ps1`. The shared state file
-  `qingyi-power-watchdog.json` keeps one watchdog running across both skills. Edit both copies together.
+  the functions between the two marker comments in both `power.ps1`, and everything below the marker comment in both
+  `watchdog.ps1` (only the header, the parameters and `$passOn` differ). `Enable-KeepAwake` is the same in both
+  `watchdog.ps1` and in the shutdown `power.ps1`; `Get-LiveSession` and `Get-PausedSession` are the same in all four.
+  The shared state file `qingyi-power-watchdog.json` keeps one watchdog running across both skills. Edit both copies
+  together.
 - `power.ps1` exit codes are a contract with `watchdog.ps1`: 10 (a guest is not off) and 11 (another session still
-  works) are waited out, 12 (the watched session worked again during the wait, `-StopWhenBusy`) sends the watchdog
-  back to watching, anything else ends it. Not 3 or 4: a process that Windows ends at the shutdown can show up as those. Test the scripts with `-DryRun` and `CLAUDE_CONFIG_DIR`
-  set to a folder with made-up `sessions/*.json` records; never without `-DryRun`.
+  works, or pauses until a time it gave) are waited out, 12 (the watched session worked again during the wait,
+  `-StopWhenBusy`) sends the watchdog back to watching, anything else ends it. Not 3 or 4: a process that Windows ends
+  at the shutdown can show up as those. Test the scripts with `-DryRun` and `CLAUDE_CONFIG_DIR` set to a folder with
+  made-up `sessions/*.json` records; never without `-DryRun`.
 - A new skill goes in the skill lists of `plugin.json`, `marketplace.json` (description and keywords) and the README
   (features list and the Per-Skill Dependencies table).
 - `~/.claude/CLAUDE.md` imports `global-instructions/CLAUDE.md` with `@`, not a symlink because Windows refused to

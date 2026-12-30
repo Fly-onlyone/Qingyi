@@ -82,6 +82,8 @@ Also look at what the fixes added, which only real use can prove:
 - A span that ended with `GAVE UP`: was the reason real (a guest left on, a session that never stopped), and was 240 minutes the right time to wait?
 - A log line "session waits for a background command; not counting": check in that session's transcript that a background command was running then. The fix assumes that the status `shell` in a session's record means that, from the logs alone. One counter-example is a finding.
 - "not yet: refused: another Claude Code session still works (…)": were the named sessions real work, or helpers of another tool that should not count?
+- "session pauses until …; not counting before …": did the session go on at that time? And the other way round: an action while a session waited for a timer with no such line means that the session did not declare its pause.
+- A "started" line with "not before …": is it the time the user named, on the right day? Nothing may run before it, and a wait raised with `-IdleMinutes` instead is a finding.
 - A span flagged `ENDED WITHOUT A LOG LINE`: the machine went down while it was armed. Who did it, and did the user want the action or not?
 - The first real sleep and hibernation after the fix: the paths past `-DryRun` were never run in its tests. Did `power.ps1` print its last line ("awake again at …")? The shutdown countdown ran to its end twice (16 and 18 Dec).
 - The first real call-off: a log line "the action was called off; still armed". Did `shutdown /a` really stop the countdown (no shutdown in the event log at that time), and did the watchdog act later when the session stopped again?

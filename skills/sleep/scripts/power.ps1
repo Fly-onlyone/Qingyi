@@ -13,17 +13,17 @@
 # hours later: its last line says when, and for how long it was asleep.
 #
 # Exit codes: 0 done (or, with -DryRun, would be done), 10 a Hyper-V guest is
-# not off, 11 another Claude Code session still works (only with
-# -WaitForOthers), 12 called off because the session works again
-# (-StopWhenBusy), 1 anything else.
+# not off, 11 another Claude Code session pauses until a time it gave, or still
+# works (the second only with -WaitForOthers), 12 called off because the
+# session works again (-StopWhenBusy), 1 anything else.
 param(
     [Parameter(Mandatory)][ValidateSet("Sleep", "Hibernate")][string]$Action,
     # Never less than half a minute: the wait is the only way to stop it.
     [ValidateRange(30, 540)][int]$DelaySeconds = 120,
     # Why, in one short sentence, for the notice on the screen.
     [ValidateLength(1, 120)][string]$Reason = "The work is finished.",
-    # Refuse while another Claude Code session still works. Without it they are
-    # not looked at: a sleep only pauses them.
+    # Refuse while another Claude Code session still works. Without it only one
+    # that waits for a timer of its own counts: a sleep just pauses the rest.
     [switch]$WaitForOthers,
     # The session that asks. It is not one of the "other sessions".
     [string]$SessionId = $env:CLAUDE_CODE_SESSION_ID,
@@ -58,6 +58,35 @@ function Get-LiveSession {
         try { $record = Get-Content $file.FullName -Raw | ConvertFrom-Json } catch { continue }
         if ($record.pid -and (Get-Process -Id $record.pid -ErrorAction SilentlyContinue)) { $record }
     }
+}
+
+# The running sessions that pause and go on by themselves: a session that waits
+# for its usage limit to reset said so with "watchdog.ps1 -PauseUntil", which
+# leaves a note with the time. A note holds only while its session runs, since
+# the timer that wakes the session ends with it, and only until shortly after
+# the time given.
+function Get-PausedSession {
+    foreach ($session in Get-LiveSession) {
+        $note = Join-Path $config "qingyi-power-pauses/$($session.sessionId).json"
+        if (-not (Test-Path $note)) { continue }
+        try { $pause = Get-Content $note -Raw | ConvertFrom-Json } catch { continue }
+        if ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -lt $pause.holdUntil) {
+            [pscustomobject]@{
+                sessionId = $session.sessionId
+                name      = if ($session.name) { $session.name } else { $session.sessionId }
+                until     = $pause.until
+                counts    = $pause.counts
+            }
+        }
+    }
+}
+
+# A session that pauses needs the machine on at the time it gave, or its timer
+# does not fire. So it holds the action back, a sleep too.
+function Assert-NoPause {
+    param([string]$Except)
+    $paused = @(Get-PausedSession | Where-Object { $_.sessionId -ne $Except })
+    if ($paused) { throw "another Claude Code session pauses and goes on by itself ($(($paused | ForEach-Object { "$($_.name) until $($_.until)" }) -join ', '))" }
 }
 
 # The other sessions that still work: in a turn ("busy"), or between two turns
@@ -114,6 +143,11 @@ if ($WaitForOthers) {
 }
 
 $verb = if ($Action -eq "Hibernate") { "hibernate" } else { "sleep" }
+try { Assert-NoPause -Except $SessionId } catch {
+    "refused: $($_.Exception.Message)"
+    exit 11
+}
+
 if ($DryRun -and -not $StopWhenBusy) {
     "dry run: would $verb after $DelaySeconds seconds; nothing was changed"
     return
@@ -144,13 +178,17 @@ if (([DateTime]::UtcNow - $waitFrom).TotalSeconds -gt $DelaySeconds + 60) {
     "the machine was already asleep during the wait; it is not put to sleep again"
     return
 }
-if ($DryRun) {
-    "dry run: would $verb now; nothing was changed"
-    return
-}
 try { Assert-NoGuest } catch {
     "refused: $($_.Exception.Message)"
     exit 10
+}
+try { Assert-NoPause -Except $SessionId } catch {
+    "refused: $($_.Exception.Message)"
+    exit 11
+}
+if ($DryRun) {
+    "dry run: would $verb now; nothing was changed"
+    return
 }
 
 $from = [DateTime]::UtcNow

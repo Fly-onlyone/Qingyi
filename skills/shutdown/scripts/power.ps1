@@ -13,8 +13,9 @@
 # of 540.
 #
 # Exit codes: 0 the countdown runs (or, with -DryRun, would run), 10 a Hyper-V
-# guest is not off, 11 another Claude Code session still works, 12 called off
-# because the session works again (-StopWhenBusy), 1 anything else. Not 3 or 4:
+# guest is not off, 11 another Claude Code session still works or pauses until a
+# time it gave, 12 called off because the session works again (-StopWhenBusy),
+# 1 anything else. Not 3 or 4:
 # a process that Windows ends at the shutdown can show up as one of those.
 param(
     # Never less than half a minute: the countdown is the only way to stop it.
@@ -54,6 +55,35 @@ function Get-LiveSession {
         try { $record = Get-Content $file.FullName -Raw | ConvertFrom-Json } catch { continue }
         if ($record.pid -and (Get-Process -Id $record.pid -ErrorAction SilentlyContinue)) { $record }
     }
+}
+
+# The running sessions that pause and go on by themselves: a session that waits
+# for its usage limit to reset said so with "watchdog.ps1 -PauseUntil", which
+# leaves a note with the time. A note holds only while its session runs, since
+# the timer that wakes the session ends with it, and only until shortly after
+# the time given.
+function Get-PausedSession {
+    foreach ($session in Get-LiveSession) {
+        $note = Join-Path $config "qingyi-power-pauses/$($session.sessionId).json"
+        if (-not (Test-Path $note)) { continue }
+        try { $pause = Get-Content $note -Raw | ConvertFrom-Json } catch { continue }
+        if ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -lt $pause.holdUntil) {
+            [pscustomobject]@{
+                sessionId = $session.sessionId
+                name      = if ($session.name) { $session.name } else { $session.sessionId }
+                until     = $pause.until
+                counts    = $pause.counts
+            }
+        }
+    }
+}
+
+# A session that pauses needs the machine on at the time it gave, or its timer
+# does not fire. So it holds the action back, a sleep too.
+function Assert-NoPause {
+    param([string]$Except)
+    $paused = @(Get-PausedSession | Where-Object { $_.sessionId -ne $Except })
+    if ($paused) { throw "another Claude Code session pauses and goes on by itself ($(($paused | ForEach-Object { "$($_.name) until $($_.until)" }) -join ', '))" }
 }
 
 # The other sessions that still work: in a turn ("busy"), or between two turns
@@ -100,6 +130,11 @@ $peers = @(Get-BusyPeer -Except $SessionId)
 if ($peers) {
     $names = ($peers | ForEach-Object { if ($_.name) { $_.name } else { $_.sessionId } }) -join ", "
     "refused: another Claude Code session still works ($names); a shutdown would end it"
+    exit 11
+}
+
+try { Assert-NoPause -Except $SessionId } catch {
+    "refused: $($_.Exception.Message)"
     exit 11
 }
 

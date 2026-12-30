@@ -179,6 +179,8 @@ watch adds:
   others work, so a watchdog that looks at this session alone would act in the middle of the watch.
   With the others counted it acts once every session has stopped, done or not; tell the user that
   when it is armed.
+- With a time ("not before 22:00") that is still ahead, that skill's "With a time" replaces the call
+  below; for a sleep, keep `-WaitForOthers`.
 
 Then run, as the last tool call of the session, with a tool timeout of 300000 ms, the one for the
 action the user named. `<skill>/../sleep` and `<skill>/../shutdown` are the skills beside this one:

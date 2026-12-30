@@ -1,6 +1,6 @@
 ---
 name: shutdown
-description: This skill should be used when the user asks to "shut down when you finish", "turn off the computer after this", "power off when done", "then shut down", "shut down when you finish or run out of usage", "turn it off even if you stop", or takes such a request back with "cancel the shutdown" or "no need to shut down". Ends a session's work by shutting the computer down, only after the other sessions are idle, with a Windows countdown first, and can leave a watchdog that acts when the session stops for any reason. Windows only. For "sleep" or "hibernate", use the sleep skill.
+description: This skill should be used when the user asks to "shut down when you finish", "turn off the computer after this", "power off when done", "then shut down", "shut down when you finish or run out of usage", "shut down, but not before 22:00", "turn it off even if you stop", or takes such a request back with "cancel the shutdown" or "no need to shut down". Ends a session's work by shutting the computer down, only after the other sessions are idle, with a Windows countdown first, and can leave a watchdog that acts when the session stops for any reason. Windows only. For "sleep" or "hibernate", use the sleep skill.
 ---
 
 # Shut Down After the Work
@@ -42,11 +42,23 @@ A shutdown fits when everything is finished and saved.
 |---|---|
 | "when you finish", "after this", "then …" | Run the action as the last step of the work (sections 4 and 5) |
 | "or when you run out of usage", "even if you stop", "whatever happens" | Start the watchdog now (section 6), and still run the action as the last step |
+| "not before 22:00", "not earlier than 10PM", "at 22:00" | One of the two rows above, with the time: "With a time" below |
 | "now" | Sections 4 and 5 at once |
 
 A session that reaches its usage limit is cut off. It cannot run a last step. Only something that runs outside the session can act then; that is the watchdog.
 
-When the harness says the usage limit is reached and a short allowance remains: finish the piece in hand, write the summary, and, if the request covers this case, run the action as the last call. Without a watchdog that is the only chance.
+When the harness says the usage limit is reached and a short allowance remains: finish the piece in hand, write the summary, and, if the request covers this case, run the action as the last call. Without a watchdog that is the only chance. When you plan to go on after the reset instead, the work is not over: declare the pause (section 6).
+
+### With a time
+
+The time is the earliest moment, not a deadline: work that still runs then is finished first. Tell the user that when they said "at 22:00".
+
+Turn the time into a full date when the user says it, and use that form in every command: `-NotBefore "2026-12-30 22:00"`. A bare `22:00` means the next time the clock shows it, so "01:00" said at 22:00 is tomorrow, but `22:00` typed at 22:30 is tomorrow too.
+
+- **"Or when you run out of usage"**: start the watchdog now, with `-NotBefore`.
+- **The last step, the time still ahead**: do the checks of section 4, then leave the watchdog that runs with this time, or start one with `-NotBefore`, and end the turn. It replaces the `power.ps1` call, also the one in a skill that sent you here.
+- **The last step, the time passed**: section 5.
+- **The user names another time**: start the watchdog again with it; it replaces the first.
 
 ## 4. Before the action
 
@@ -69,7 +81,7 @@ pwsh -NoProfile -File <skill>/scripts/power.ps1
 - It stays for the countdown and keeps the machine awake through it. The call normally never comes back: the machine goes down first. An exit code the tool shows at that moment (4, for one) is Windows ending the script, not a refusal.
 - `-Reason "<one short sentence>"` is shown in the notice.
 - It refuses while a Hyper-V guest is not off (exit code 10).
-- It refuses while another Claude Code session still works: in a turn, or waiting for a background command of its own (exit code 11). It names the sessions. Helper sessions of other tools (memory observers, viewers) do not count. Never leave a session out to get past the refusal. When nobody is there to answer, start the watchdog (section 6) and end the turn: it waits for them.
+- It refuses while another Claude Code session still works: in a turn, or waiting for a background command of its own (exit code 11), and while one pauses until a time it gave (section 6). It names the sessions. Helper sessions of other tools (memory observers, viewers) do not count. Never leave a session out to get past the refusal. When nobody is there to answer, start the watchdog (section 6) and end the turn: it waits for them.
 - `-DryRun` shows what it would do and changes nothing. Use it to test.
 
 When a watchdog is running, stop it first (section 6), so that it does not start a second countdown.
@@ -91,20 +103,39 @@ Stopped means between two turns with nothing running. A turn that runs is work, 
 | Command | Does |
 |---|---|
 | `-Start` | Starts it; replaces one that runs, also a sleep watchdog. Starts also while a guest runs or another session works, and says so |
-| `-Status` | Says whether one runs (of this skill or of `qingyi:sleep`), for which session and action |
+| `-Start -NotBefore "<yyyy-MM-dd HH:mm>"` | Starts it, and nothing happens before that time, also when the session crashed or was closed |
+| `-PauseUntil <HH:mm>` | Declares a pause of this session (below). Needs no watchdog |
+| `-EndPause` | Takes the pause back |
+| `-Status` | Says whether one runs (of this skill or of `qingyi:sleep`), for which session and action, its time, and which sessions pause |
 | `-Stop` | Stops it, whichever skill started it |
 | `-Start -DryRun` | Runs all of it and leaves the machine alone; the result is in the log |
 
 Its log is `qingyi-power-watchdog.log` in the Claude Code config folder (`~/.claude`). It shares that log and its state file with the sleep skill's watchdog, so only one of the two runs at a time.
 
-What to know about it:
+### A pause for the usage limit
+
+A session that stops because the 5-hour limit is nearly used, and that set a one-shot `CronCreate` to go on after the reset, has not ended. To the watchdog it looks stopped: Claude Code's record of a session lists only timers that already ran. So declare the pause, as the last command before the turn ends, with the run time that `CronCreate` gave back:
+
+```
+pwsh -NoProfile -File <skill>/scripts/watchdog.ps1 -PauseUntil <HH:mm>
+```
+
+- Until ten minutes after that time no watchdog acts, whichever session it watches, and `power.ps1` of another session refuses (exit code 11). So declare it also when this session has no watchdog: another one may have. A session that does not declare its pause cannot be seen.
+- After that the session counts as before. One that never came back holds the machine no longer.
+- The pause holds only while the session runs, since its timer ends with it.
+- An armed watchdog keeps the machine awake through the pause. The declaration alone does not.
+- When the session goes on early or the timer is deleted, run `-EndPause`.
+
+A session that is cut off with nothing planned after the reset is no pause: the watchdog acts, as the user asked.
+
+### What to know about it
 
 - **It cannot tell "finished" from "stopped to ask".** A question left open and a permission prompt left open count as stopped, like a finished turn: ten minutes later the countdown starts. So do not end a turn with a question while it runs: decide, write the decision down, and go on. When a question cannot be avoided, tell the user in the same message that the machine will shut down in ten minutes unless they answer. Never tell them that it waits for their answer.
 - **Work that starts again calls the action off.** When the session is in a turn again during the watchdog's countdown (the user answered or typed), the watchdog stops the countdown and goes on watching. That holds for the watchdog's action only: a countdown that the session started itself as its last step is stopped with `shutdown /a`.
 - **The user typing in the session makes it busy again** and the count starts over. It does not stop the watchdog.
 - **It keeps the machine awake while it is armed.** Windows puts an idle machine to sleep soon after a session stops, which freezes the watchdog before it has acted. The display may still turn off.
 - **A sleep after the session stopped ends it.** When somebody puts the machine to sleep in that time, the watchdog finds out at the wake, does nothing, and ends: the request is over. A sleep in the middle of the work changes nothing; time asleep is never counted.
-- **It waits for what holds the action back**: a guest that is not off, another session that works. `-GiveUpMinutes` (default 240) after the session stopped, it ends without acting and the machine follows its own power plan. The log says why.
+- **It waits for what holds the action back**: a guest that is not off, another session that works. `-GiveUpMinutes` (default 240) after the session stopped, it ends without acting; that clock stands still before the `-NotBefore` time and while another session pauses. Then the machine follows its own power plan. The log says why.
 - **Start it at the moment the user asks**, also while a guest runs. Putting the start off leaves that time without cover.
 - **A session cut off at a usage limit often has unfinished work**, and a shutdown loses what is not saved. Offer `qingyi:sleep` for this case (section 2).
 - **Tell the user it is armed**, in one line, with how to stop it.
@@ -130,6 +161,8 @@ Do all that apply, then tell the user in one line that nothing is armed any more
 - A session shut down fifteen seconds after its run stopped, without a look at the other sessions; another left sessions out of its status list first. The check is in `power.ps1` now.
 - Windows put the idle machine to sleep in the middle of the 120-second countdown, because the call had returned and nothing kept the machine awake. `power.ps1` stays for the countdown.
 - Sessions raised `-IdleMinutes` to 45 and 120 to cover background jobs, and one put the start off for two hours because a guest was running. Neither is needed any more: a background command counts as work, and the watchdog starts while a guest runs.
+- The user said "don't shutdown earlier than 10PM". There was no option for it, so the session raised `-IdleMinutes` to 60 and left a background command that started the watchdog again at 22:00. `-NotBefore` does that now.
+- A session that waited for its usage limit to reset, with a timer set to go on, counted as stopped: the watchdog would have acted in the middle of the work. It declares the pause now (section 6).
 
 ## Additional Resources
 
