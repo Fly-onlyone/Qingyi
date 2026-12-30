@@ -5,15 +5,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project Overview
 
 **Qingyi** is a Claude Code plugin that provides an enhanced `/qingyi:project-init` command for project configuration
-and reusable skills. It creates CLAUDE.md and `.claude/rules/` files with intelligent gap
-analysis for existing projects.
+and reusable skills. The command writes or cleans up CLAUDE.md and `.claude/rules/` files, which hold only commands,
+rules and pointers an agent cannot find by itself.
 
 **This is NOT a traditional software project** - there are no build/test commands. This is a plugin configuration
 project with a markdown-based command that Claude Code loads to assist with project setup.
 
 **Plugin Marketplace**: [.claude-plugin/marketplace.json](.claude-plugin/marketplace.json)
 
-The `/qingyi:project-init` behavior (CREATE/ENHANCED modes, gap analysis, project detection) lives in
+The `/qingyi:project-init` behavior (what an agent file may hold, new and existing projects, old template text) lives in
 [commands/project-init.md](commands/project-init.md). Install, update, and uninstall steps live in
 [README.md](README.md#installation).
 
