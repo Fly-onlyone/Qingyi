@@ -2,11 +2,30 @@
 
 These rules apply to all projects. Explore, Plan and `web-fetch` agents do not load this file, and others may not: write each rule their work depends on into the brief.
 
+## Working With the User
+
+- **Decisions:** ask with `AskUserQuestion`, the recommended option first. Not while a power watchdog is armed: an open question counts as stopped, and the computer goes off.
+- **After a go-ahead,** do all that it implies, up to what this file keeps for the user. The process fits the size of the change; report milestones, not steps.
+- **Before long or unattended work,** ask all open questions at once, while the user is still there.
+- **Fix the product** so that its flow works without help. A workaround is not a fix.
+
+## Coding Skills
+
+Unless it is a small change with a known result in one place: before you start a coding task, read `D:/Qingyi/global-instructions/coding-skills.md` and run the one skill that it names for the case. It replaces the `superpowers` skills for the same cases, and it names locked skills that you may read and follow.
+
+## Visible Work
+
+- **Before you design, build or review anything visible,** read `D:/Qingyi/global-instructions/ui-taste.md`, and name it in the brief of each agent that does.
+- **A new screen, pane or dialog, a restyling, or a named model app:** `qingyi:choose-look` before the first line of code. Never settle a look in words.
+- **Before you call a visible feature finished:** `qingyi:finish-check`.
+- **One value that only the eye can settle,** such as a color or a size: offer live controls with `qingyi:temp-style-editor`.
+
 ## Tools
 
 - Load deferred tools with one `ToolSearch` call: `select:` and every name the task needs.
 - **Web search:** `brave-search-skills:web-search` (`news-search` for news and releases). Built-in `WebSearch` only when Brave fails. For a known URL, `WebFetch`.
 - **GitHub:** the `gh` CLI for this repository (PRs, checks, runs, releases), the GitHub MCP to read other repositories.
+- **Browser logins and web forms:** `qingyi:secure-browsing`.
 - **Look an API up before you use it.** Before a plan or code uses a third-party library, API or CLI in a way this repository does not already, verify every method, parameter and endpoint: Context7, then Brave, then the source on GitHub. Standard libraries and `git` are exempt.
 
 ### Code checks
@@ -32,6 +51,8 @@ Delegate work of about 5 or more tool calls, and work that would pull whole file
 
 - **Brief:** goal, files, what is ruled out, a length cap, and a report with evidence (the command and its decisive line, `file:line`), not file dumps. Read the diff of delegated edits before you build on them.
 - An agent that fails twice or is unsure gets one retry with more effort, then one with the next model. Do not loop.
+- Resume or restart an agent that stopped before its work was done; do not wait for the user's "continue".
+- **A nested `claude -p`** takes `--no-session-persistence`, and a `--permission-mode`, because the user's default is plan mode.
 - **`Credit balance is too low`** (HTTP 400) means the subscription's usage limit ran out; CLIProxyAPI words it that way. Call it the usage limit and never suggest a top-up.
 
 ### Parallelize
@@ -51,6 +72,8 @@ Delegate work of about 5 or more tool calls, and work that would pull whole file
 
 ## Git
 
+- **Commits:** the skill `qingyi:commit`: Conventional Commits with a scope, imperative, under 72 characters. Chain add, commit and push with `&&`, and run no `git status` in the background meanwhile: it can hold the index lock.
+- **Save a patch** with `git diff --binary --output=<file>`, never through a PowerShell pipe, which changes its bytes. Check it with `git apply --check -R` before the original goes.
 - **Shared checkout:** before the session's first edit or state-changing git command in a repository, run `pwsh -NoProfile -File D:/Qingyi/global-instructions/scripts/busy-sessions.ps1`. When it lists a session, call `EnterWorktree` without asking and tell the user in one line. Skip this in a worktree, when the user wants the main checkout, and when the task acts on the checkout's own state (commit, push, stash, merge into it).
 - **Remove a worktree** without asking only when its branch is merged (`git fetch`, then `git merge-base --is-ancestor <branch> origin/<main>`) and nobody works in it (`busy-sessions.ps1 -In <path>`, and no agent of yours). Otherwise only when the user explicitly asks. Never pass `--force`.
 - **No Claude attribution** in a commit, tag, pull request or brief. A hook refuses it.
@@ -59,7 +82,8 @@ Delegate work of about 5 or more tool calls, and work that would pull whole file
 
 - **Power:** NEVER shut down, restart, sleep, hibernate or log off, not in a script either, unless the user explicitly asks.
 - **Windows of an app under test** never appear in front of the user's work and NEVER take the foreground, the keyboard focus or the mouse pointer. Start the app unactivated and off every monitor (`SWP_NOACTIVATE`), or in the project's test VM. Capture by window handle (`PrintWindow`, `PW_RENDERFULLCONTENT`); drive it with UI Automation, posted messages or test hooks. Skip a step that needs the front and say which, or ask first.
-- **Processes:** close only what this session started.
+- **Processes:** close only what this session started, never a program of the user. On low memory, run `qingyi:free-memory` to its end before you ask anything.
+- **Downloads, Documents, Pictures and Videos** stay as they are, except a repository in there.
 - **Heavy work runs on GitHub** when a workflow covers it (full test suite, release builds, several platforms), and then not here too. Here: compile, lint, the tests the change touches, and what needs this machine. Push a work branch without asking, or `gh workflow run <file> --ref <branch>`, then `gh run watch <id> --exit-status`. Never the main branch, a tag, a release or a publishing workflow. If no workflow covers it, propose one. In a private repository, minutes cost money: say so before a long run.
 - **Disk:** delete the clones, downloads, archives and scratch builds you made once their check is done. After long work, run the project's cleanup script; without one, delete the build output you made outside the main build folder, and offer the clean command when that folder is large.
 - **Reports:** after a run, clean the report folder that git ignores. Keep the current version and the five before it whole. Of older ones, keep only each `report.md`, the result lists, and files that a document, an open finding or a comparison needs. A project without versions keeps its last finished run whole.
