@@ -68,8 +68,8 @@ period without such calls, leave them out: their zeros say nothing about other e
   Check the IDE call count before reading the failure share or the checks per 100 edits.
 - **Edits include non-code files.** Markdown, JSON and notes count as edits and need no file
   check, so 100 checks per 100 edits is not the target. Compare periods, not against 100.
-- **A rule about "the end of a task" cannot be counted per edit.** Use the share of editing
-  sessions with a file check for it.
+- **A rule about "the end of a task" cannot be counted per edit.** Use the row
+  "editing sessions with an IDE file check" for it.
 - **The brief row is a pattern match.** It misses a tool named in plain words and counts any
   quoted `word:word`. Read it as a trend only.
 - **`gh` is counted wherever the text appears in a shell command**, including inside a quoted
