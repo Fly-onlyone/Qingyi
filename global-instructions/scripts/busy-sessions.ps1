@@ -4,7 +4,7 @@
 param([string]$In)
 $live = Get-ChildItem "$HOME/.claude/sessions/*.json" |
     ForEach-Object { Get-Content $_ -Raw | ConvertFrom-Json } |
-    Where-Object { $_.sessionId -ne $env:CLAUDE_CODE_SESSION_ID -and (Get-Process -Id $_.pid -ErrorAction SilentlyContinue) -and (Test-Path $_.cwd) }
+    Where-Object { $_.pid -and $_.cwd -and $_.sessionId -ne $env:CLAUDE_CODE_SESSION_ID -and (Get-Process -Id $_.pid -ErrorAction SilentlyContinue) -and (Test-Path $_.cwd) }
 if ($In) {
     $root = (Resolve-Path $In -ErrorAction Stop).Path.TrimEnd('\', '/')
     $rows = $live | Where-Object { "$((Resolve-Path $_.cwd).Path.TrimEnd('\', '/'))\".StartsWith("$root\", 'OrdinalIgnoreCase') }
