@@ -13,71 +13,31 @@
 # hours later: its last line says when, and for how long it was asleep.
 #
 # Exit codes: 0 done (or, with -DryRun, would be done), 10 a Hyper-V guest is
-# not off, 11 another Claude Code session still works (only with
-# -WaitForOthers), 12 called off because the session works again
-# (-StopWhenBusy), 1 anything else.
+# not off, 11 a Claude Code session pauses at its usage limit, or another one
+# still works (the second only with -WaitForOthers), 12 called off because the
+# watched session works again (-StopWhenBusy), 13 the time of the running
+# watchdog has not come, 1 anything else. 10, 11 and 13 can also come during the
+# wait, which is then called off.
 param(
     [Parameter(Mandatory)][ValidateSet("Sleep", "Hibernate")][string]$Action,
     # Never less than half a minute: the wait is the only way to stop it.
     [ValidateRange(30, 540)][int]$DelaySeconds = 120,
     # Why, in one short sentence, for the notice on the screen.
     [ValidateLength(1, 120)][string]$Reason = "The work is finished.",
-    # Refuse while another Claude Code session still works. Without it they are
-    # not looked at: a sleep only pauses them.
+    # Refuse while another Claude Code session still works. Without it only one
+    # that pauses at its usage limit counts: a sleep just pauses the rest.
     [switch]$WaitForOthers,
     # The session that asks. It is not one of the "other sessions".
     [string]$SessionId = $env:CLAUDE_CODE_SESSION_ID,
-    # For a watchdog, which acts for a session that had stopped: call the
-    # action off when that session is in a turn again during the wait (exit
-    # code 12). With it, a dry run goes through the wait too.
-    [switch]$StopWhenBusy,
+    # For a watchdog, which acts for a session that had stopped: that session's
+    # turn mark (Get-TurnMark). When it changes during the wait, the action is
+    # called off (exit code 12). With it, a dry run goes through the wait too.
+    [string]$StopWhenBusy,
     # Say what would happen and change nothing.
     [switch]$DryRun
 )
 $ErrorActionPreference = "Stop"
-$config = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $HOME ".claude" }
-
-# ---- Keep these functions the same as in the shutdown skill's power.ps1. ----
-# A guest that runs through a sleep or a shutdown is cut off in the middle of
-# its work. Starting, saving and paused guests count too: only "Off" is safe.
-function Assert-NoGuest {
-    if (-not (Get-Command Get-VM -ErrorAction SilentlyContinue)) { return }
-    # Get-VM fails without "Hyper-V Administrators" or with the Hyper-V service
-    # stopped. An account that cannot list guests cannot have started one.
-    try { $guests = @(Get-VM -ErrorAction Stop) } catch {
-        "note: Hyper-V guests not checked ($($_.Exception.Message))"
-        return
-    }
-    $busy = @($guests | Where-Object { $_.State -ne "Off" })
-    if ($busy) { throw "a Hyper-V guest is not off ($(($busy | ForEach-Object { "$($_.Name): $($_.State)" }) -join ', ')); stop it first" }
-}
-
-# Every running session's record: one file per session, written by Claude Code.
-function Get-LiveSession {
-    foreach ($file in Get-ChildItem (Join-Path $config "sessions") -Filter *.json -ErrorAction SilentlyContinue) {
-        try { $record = Get-Content $file.FullName -Raw | ConvertFrom-Json } catch { continue }
-        if ($record.pid -and (Get-Process -Id $record.pid -ErrorAction SilentlyContinue)) { $record }
-    }
-}
-
-# The other sessions that still work: in a turn ("busy"), or between two turns
-# with a background command running ("shell"). Sessions that a program started
-# (entry point "sdk-..."), such as memory observers and viewers, are helpers of
-# other tools: they are busy whenever a session is, and they do not count.
-function Get-BusyPeer {
-    param([string]$Except)
-    Get-LiveSession | Where-Object {
-        $_.sessionId -ne $Except -and $_.status -in "busy", "shell" -and "$($_.entrypoint)" -notlike "sdk*"
-    }
-}
-
-# Whether a session is in a turn again. A watchdog acts for a session that had
-# stopped; a turn of it during the wait means that somebody is back.
-function Test-SessionBusy {
-    param([string]$Id)
-    [bool](Get-LiveSession | Where-Object { $_.sessionId -eq $Id -and $_.status -eq "busy" })
-}
-# ---- End of the shared functions. ----
+. "$PSScriptRoot/../../shutdown/scripts/common.ps1"
 
 # Tell whoever sits at the machine. Windows shows nothing of its own before a
 # sleep or a hibernation.
@@ -87,8 +47,8 @@ function Send-Notice {
     if (Test-Path $msg) { & $msg * /TIME:$DelaySeconds $Text 2>$null }
 }
 
-# What a guest or another session cannot change comes first: a watchdog starts
-# in spite of those two, and must still learn at once that hibernation is off.
+# What does not pass by itself comes first: a watchdog starts in spite of the
+# rest, and must still learn at once that hibernation is off.
 if ($Action -eq "Hibernate") {
     $power = Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Power" -ErrorAction SilentlyContinue
     # Without a value of its own the setting follows its default.
@@ -99,26 +59,21 @@ if ($Action -eq "Hibernate") {
     }
 }
 
-try { Assert-NoGuest } catch {
-    "refused: $($_.Exception.Message)"
-    exit 10
-}
-
-if ($WaitForOthers) {
-    $peers = @(Get-BusyPeer -Except $SessionId)
-    if ($peers) {
-        $names = ($peers | ForEach-Object { if ($_.name) { $_.name } else { $_.sessionId } }) -join ", "
-        "refused: another Claude Code session still works ($names)"
-        exit 11
-    }
-}
-
 $verb = if ($Action -eq "Hibernate") { "hibernate" } else { "sleep" }
+$refusal = Get-Refusal -WaitForOthers:$WaitForOthers
+if ($refusal) {
+    "refused: $($refusal.why)"
+    exit $refusal.code
+}
+if ($guestNote) { $guestNote }
+
 if ($DryRun -and -not $StopWhenBusy) {
     "dry run: would $verb after $DelaySeconds seconds; nothing was changed"
     return
 }
 
+Enable-KeepAwake
+Stop-OwnWatchdog
 if ($DryRun) {
     "dry run: the wait of $DelaySeconds seconds would start now"
 } elseif ($Action -eq "Hibernate") {
@@ -129,14 +84,10 @@ if ($DryRun) {
     Send-Notice "$Reason This computer goes to sleep in $DelaySeconds seconds."
 }
 $waitFrom = [DateTime]::UtcNow
-$until = $waitFrom.AddSeconds($DelaySeconds)
-while ([DateTime]::UtcNow -lt $until) {
-    Start-Sleep -Seconds 2
-    if ($StopWhenBusy -and (Test-SessionBusy -Id $SessionId)) {
-        # The user answered or typed: the work goes on.
-        "stopped: the session works again, so the $verb was called off$(if ($DryRun) { ' (dry run)' })"
-        exit 12
-    }
+$refusal = Wait-Countdown -WaitForOthers:$WaitForOthers
+if ($refusal) {
+    "stopped: $($refusal.why); the $verb was called off$(if ($DryRun) { ' (dry run)' })"
+    exit $refusal.code
 }
 if (([DateTime]::UtcNow - $waitFrom).TotalSeconds -gt $DelaySeconds + 60) {
     # The wait took far longer than asked: the machine slept in the middle of
@@ -147,10 +98,6 @@ if (([DateTime]::UtcNow - $waitFrom).TotalSeconds -gt $DelaySeconds + 60) {
 if ($DryRun) {
     "dry run: would $verb now; nothing was changed"
     return
-}
-try { Assert-NoGuest } catch {
-    "refused: $($_.Exception.Message)"
-    exit 10
 }
 
 $from = [DateTime]::UtcNow

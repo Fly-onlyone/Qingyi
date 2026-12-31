@@ -202,6 +202,7 @@ Load `qingyi:sleep` for sleep or hibernate, or `qingyi:shutdown` for a shutdown,
 - A run that waits for worktree sessions and ends in a sleep: add `-WaitForOthers` to the sleep skill's watchdog and `power.ps1`. Without it they look at this session only, which is idle while the others work.
 - A run resumed after the machine went down does not start the watchdog again without the user's new words: that request is over.
 - While a watchdog is armed, a turn that ends is a clock that runs. A tool call refused for an outage (the permission service is down, a server does not answer) is tried again after a short wait, and again; the turn does not end on it. Ending it left a release half published and the machine counting down to the power action.
+- With a time ("not before 22:00") that is still ahead, that skill's "With a time" replaces the call below.
 
 Then run, as the last tool call of the session, with a tool timeout of 300000 ms, the one for the action the user named:
 

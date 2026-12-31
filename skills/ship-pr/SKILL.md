@@ -149,6 +149,7 @@ Only when the user asked for one ("then shut down", "then sleep", "then hibernat
 - **The recommendations are the final summary.** Write them first; nothing written after the action is read. Say in them which action follows and how to stop it.
 - When the work did not reach its end (a check that fails, an outward step that waits for the user's word), the summary says what is left, and the action runs only if the user said it runs either way.
 - When the user wants the action "also when you run out of usage", start that skill's watchdog when they ask, not at the end. While it is armed, do not end a turn to wait for a maintainer or a bot: a wait that long is the end of this run.
+- With a time ("not before 22:00") that is still ahead, that skill's "With a time" replaces the call below.
 
 Then run, as the last tool call of the session, with a tool timeout of 300000 ms, the one for the action the user named:
 

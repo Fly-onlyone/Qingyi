@@ -69,8 +69,10 @@ $spans = [System.Collections.Generic.List[object]]::new()
 $open = $null
 foreach ($line in $lines) {
     if ($line.Text -match "^started \(process (\d+)\): (\w+) once session (\S+)") {
-        # A start stops a watchdog that still runs and logs "stopped" first. So
-        # a span that is still open here lost its process without a line.
+        # A start names the watchdog it replaces (until 6.8.1 a "stopped" line came
+        # first). Any other span still open here lost its process without a line.
+        if ($open -and $line.Text -match ", in place of process \d+$") { $open.End = $line.Time; $open.Outcome = "replaced by the next one" }
+        [void]($line.Text -match "^started \(process (\d+)\): (\w+) once session (\S+)")
         $open = [pscustomobject]@{
             Start = $line.Time; End = $null; Outcome = $null; Action = $Matches[2]; Session = $Matches[3]
             DryRun = $line.Text -like "*(dry run)*"; Lines = [System.Collections.Generic.List[object]]::new()
@@ -79,7 +81,7 @@ foreach ($line in $lines) {
     }
     if (-not $open) { continue }
     $open.Lines.Add($line)
-    if ($line.Text -match "^stopped|^power\.ps1 ended|^power\.ps1 was ended|^gave up|the request is over|would not run") {
+    if ($line.Text -match "^stopped|^power\.ps1 ended|^power\.ps1 was ended|^gave up|the request is over|would not run|^ended on an error") {
         $open.End = $line.Time
         $open.Outcome = $line.Text
         $open = $null
@@ -96,7 +98,7 @@ $oldest = Get-WinEvent -LogName System -Oldest -MaxEvents 1 -ErrorAction Silentl
 if ($oldest -and $oldest.TimeCreated -gt $Since) { "note: the Windows event log starts only at $($oldest.TimeCreated.ToString('yyyy-MM-dd HH:mm')); earlier machine events are gone" }
 ""
 "== WATCHDOG NOW =="
-if ($running) { "armed: $($running.action) for session $($running.sessionId), process $($running.pid), started $($running.startedAt)$(if ($running.dryRun) { ' (dry run)' })" } else { "no watchdog is running" }
+if ($running) { "armed: $($running.action) for session $($running.sessionId), process $($running.pid), started $($running.startedAt)$(if ($running.notBeforeText) { ", not before $($running.notBeforeText)" })$(if ($running.dryRun) { ' (dry run)' })" } else { "no watchdog is running" }
 ""
 "== WATCHDOG SPANS ($($spans.Count); log: $logFile) =="
 if (-not $spans.Count) { "none in the log since that date" }
