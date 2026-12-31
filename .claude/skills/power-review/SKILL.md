@@ -75,7 +75,13 @@ These were found by the review of 2026-12-18 and fixed after it:
 | 10 | A session left a question open with the watchdog armed, told the user that the question does not count as stopped, and the machine shut down in the middle of a release | flag `ACTION ON AN OPEN QUESTION`. Read the question in the transcript: did it say that the machine acts in ten minutes? |
 | 11 | The user's answer during the countdown could not stop it | an answer or a typed line during the wait with no "the action was called off; still armed" in the log. The flag `ACTION CALLED OFF` marks the times it worked |
 | 12 | After the resume the session did not tell the user that the watchdog had acted | the transcript: the first messages after the resume |
-| 13 | "Exit code 4" at the shutdown was read as a refusal | the transcript: what the session did with the exit code. Refusals are 10 and 11 now |
+| 13 | "Exit code 4" at the shutdown was read as a refusal | the transcript: what the session did with the exit code. Refusals are 10, 11 and 13 now |
+
+This one happened on 2026-12-31 and was fixed after it:
+
+| # | Fault | Came back when |
+|---|---|---|
+| 14 | A `-Start` that replaced a watchdog left the machine without a keep-awake for some seconds, and Windows put it to sleep for seven hours | a sleep with the reason "System Idle" within a minute after a "stopped" line that a "started" line follows |
 
 Also look at what the fixes added, which only real use can prove:
 
@@ -94,7 +100,7 @@ Report in this order: what worked (one line per session), what went wrong (the f
 
 Then propose changes, each with the file, the change and the evidence that asks for it. A fault of the scripts gets a script change with a dry-run test; a fault of a session that did not follow the text gets a text change only when the text was unclear. Wait for the user's word before any edit.
 
-When a change is approved, the rules of this repository apply: the twin parts of the four scripts stay identical (`CLAUDE.md`, Skill Conventions), every test runs with `-DryRun` and `CLAUDE_CONFIG_DIR` set to a folder of made-up session records, and a new fault gets a line in "What went wrong before" of the skill it belongs to.
+When a change is approved, the rules of this repository apply: a rule about when the machine may go down goes into `Get-Refusal` (`CLAUDE.md`, Skill Conventions), every test runs with `-DryRun` and `CLAUDE_CONFIG_DIR` set to a folder of made-up session records, and a new fault gets a line in "What went wrong before" of the skill it belongs to.
 
 ## 5. Keep the history
 

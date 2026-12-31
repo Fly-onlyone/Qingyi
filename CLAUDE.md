@@ -57,18 +57,17 @@ When adding an option, declare it in `plugin.json`, reference it in the skill, a
   host-memory functions of clean-vm-test's `Vm.ps1`, which stay there because projects copy that file).
 - A memory shortage is solved by the agent: skills point to `free-memory`, where asking the user to close a program is
   the last step. Do not write "ask the user" or "close programs" as an earlier step into any skill.
-- `sleep` and `shutdown` each own a `power.ps1` and a `watchdog.ps1`. Parts of them are twins and must stay identical:
-  the functions between the two marker comments in both `power.ps1`, and everything below the marker comment in both
-  `watchdog.ps1` (only the header, the parameters and `$passOn` differ). `Enable-KeepAwake` is the same in both
-  `watchdog.ps1` and in the shutdown `power.ps1`; `Get-LiveSession`, `Get-LimitWait` and `Get-PausedSession` are the
-  same in all four.
-  The shared state file `qingyi-power-watchdog.json` keeps one watchdog running across both skills. Edit both copies
-  together.
-- `power.ps1` exit codes are a contract with `watchdog.ps1`: 10 (a guest is not off) and 11 (another session still
-  works, or pauses at its usage limit) are waited out, 12 (the watched session worked again during the wait,
-  `-StopWhenBusy`) sends the watchdog back to watching, anything else ends it. Not 3 or 4: a process that Windows ends
-  at the shutdown can show up as those. Test the scripts with `-DryRun` and `CLAUDE_CONFIG_DIR` set to a folder with
-  made-up `sessions/*.json` records; never without `-DryRun`.
+- `sleep` and `shutdown` each own a `power.ps1` and a `watchdog.ps1` with their parameters and their action. What they
+  share is in `skills/shutdown/scripts/`, and both dot-source it: `common.ps1`, and `watchdog-body.ps1` with the
+  watchdog itself. A rule about when the machine may go down belongs in `Get-Refusal` (`common.ps1`) and nowhere else:
+  it is asked before the countdown, all through it and right before the action, and what it cannot read counts as no.
+  The shared state file `qingyi-power-watchdog.json` keeps one watchdog running across both skills.
+- `power.ps1` exit codes are a contract with the watchdog: 10 (a guest is not off), 11 (another session still works, or
+  one pauses at its usage limit) and 13 (the time of the running watchdog has not come) are waited out, 12 (the watched
+  session worked again during the wait, `-StopWhenBusy`) sends the watchdog back to watching, anything else ends it. Not
+  3 or 4: a process that Windows ends at the shutdown can show up as those. Test the scripts with `-DryRun` and
+  `CLAUDE_CONFIG_DIR` set to a folder with made-up `sessions/*.json` records; never without `-DryRun`. A guest that runs
+  on this machine refuses the tests too: put a stub `Hyper-V` module with an empty `Get-VM` first on `PSModulePath`.
 - A new skill goes in the skill lists of `plugin.json`, `marketplace.json` (description and keywords) and the README
   (features list and the Per-Skill Dependencies table).
 - `~/.claude/CLAUDE.md` imports `global-instructions/CLAUDE.md` with `@`, not a symlink because Windows refused to

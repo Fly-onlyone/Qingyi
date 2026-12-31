@@ -96,7 +96,7 @@ $oldest = Get-WinEvent -LogName System -Oldest -MaxEvents 1 -ErrorAction Silentl
 if ($oldest -and $oldest.TimeCreated -gt $Since) { "note: the Windows event log starts only at $($oldest.TimeCreated.ToString('yyyy-MM-dd HH:mm')); earlier machine events are gone" }
 ""
 "== WATCHDOG NOW =="
-if ($running) { "armed: $($running.action) for session $($running.sessionId), process $($running.pid), started $($running.startedAt)$(if ($running.notBefore) { ", not before $($running.notBefore)" })$(if ($running.dryRun) { ' (dry run)' })" } else { "no watchdog is running" }
+if ($running) { "armed: $($running.action) for session $($running.sessionId), process $($running.pid), started $($running.startedAt)$(if ($running.notBeforeText) { ", not before $($running.notBeforeText)" })$(if ($running.dryRun) { ' (dry run)' })" } else { "no watchdog is running" }
 ""
 "== WATCHDOG SPANS ($($spans.Count); log: $logFile) =="
 if (-not $spans.Count) { "none in the log since that date" }
