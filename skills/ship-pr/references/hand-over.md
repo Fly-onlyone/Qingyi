@@ -4,14 +4,14 @@ For two ways out of section 2 of `SKILL.md`: the work goes onto a colleague's op
 the account may neither push nor fork and the work goes into a comment as a patch. Sections 3 to 6
 hold for both: the change is cut, reviewed, validated and proven like any other.
 
-## A colleague's pull request
+## A colleague's branch or pull request
 
 1. **Whose word is needed.** The pull request is theirs. Read what they said about it and what the
    user agreed with them. Without either, ask the user before the first commit on their branch.
 2. Take the branch: `gh pr checkout <n>`. Look at who pushed last and when; somebody who works on it
    today is told first.
-3. Work on top of their commits. Never rebase, squash or force their branch, and keep their name on
-   their commits.
+3. Work on top of their commits. Never rebase, squash or force their branch: a base that moved is
+   merged in. Keep their name on their commits. When there is no pull request yet, ask who opens it.
 4. Can this account push to it? A branch in the same repository: as `permissions.push` says. A branch
    on their fork: only a maintainer of the target can, and only when
    `gh pr view <n> --json maintainerCanModify` prints `true`. When not: the patch below.

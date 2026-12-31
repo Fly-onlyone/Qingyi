@@ -77,7 +77,7 @@ Rules for the text:
 - Write for a maintainer who has not seen the conversation. No session terms.
 - A number comes with its command and its head commit.
 - A screenshot from an earlier build says which build.
-- "Not verified" is never empty by accident: restart, upgrade from the previous version, other systems, browsers or sites the code serves, signed builds, accessibility, each named when not run.
+- "Not verified" is never empty by accident: restart, upgrade from the previous version, other systems and architectures, browsers or sites the code serves, signed builds, accessibility, each named when not run.
 - Refer to another PR or issue with its number and its title.
 
 ## Commands
@@ -87,6 +87,7 @@ Rules for the text:
 pwsh -NoProfile -File <skill>/scripts/pr-status.ps1 -Repo <owner/name> -Pr <n>,<n> -Issue <n>
 
 # Open, edit, comment (body always from a file)
+# --head <branch> in the repository itself, <user>:<branch> from a fork
 gh pr create  --repo <owner/name> --head <user>:<branch> --base <base> --title "<title>" --body-file <file> [--draft]
 gh pr edit    <n> --repo <owner/name> --title "<title>" --body-file <file>
 gh pr comment <n> --repo <owner/name> --body-file <file>
@@ -98,7 +99,8 @@ gh api --method PATCH repos/<owner>/<repo>/issues/comments/<comment id> -f body=
 # The log of a failed check: only the failing lines
 gh run view <run id> --repo <owner/name> --job <job id> --log-failed
 
-# A maintainer pushed to the PR branch: take their commits first
+# A maintainer pushed to the PR branch: take their commits first.
+# Here and below, `fork` is the remote that holds the PR's branch: `origin` without a fork.
 git fetch fork <branch>
 git merge --ff-only fork/<branch>
 
