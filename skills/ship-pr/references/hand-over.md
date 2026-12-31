@@ -24,13 +24,15 @@ hold for both: the change is cut, reviewed, validated and proven like any other.
 1. **Make the patch** from the validated commits, against the commit the receiver has:
    `git format-patch <base>..HEAD --binary --output=<file>.patch` writes one file, whole, and keeps messages and
    authors. Not through a PowerShell pipe, which changes its bytes.
-2. **Prove that it applies**: a fresh worktree or clone at that base, `git apply --check <file>`, then
-   `git am <file>`, and the tree is the same as the proven one (`git diff <proven commit>` prints
-   nothing). Look through it for paths, names and secrets that do not belong there.
-3. **Write the comment** into a file outside the repository: what it does, the base commit, the two
-   lines that apply it (`git am <file>`), the proof with its pictures, "Not verified".
+2. **Prove that it applies**: a fresh worktree or clone at that base, `git am --keep-cr <file>`, and
+   the tree is the same as the proven one (`git diff <proven commit>` prints nothing). Without
+   `--keep-cr`, `git am` fails on a file with Windows line endings, although `git apply --check`
+   passes; on other files the switch changes nothing. Look through it for paths, names and secrets that do not belong there.
+3. **Write the comment** into a file outside the repository: what it does, the base commit, the
+   lines that apply it (`git switch -c <branch> <base>`, `git am --keep-cr <file>`), the proof with its pictures, "Not verified".
 4. **The user's word** for this comment on this page, when section 7 has not got it yet.
-5. **Attach in the browser**, with `qingyi:secure-browsing`. `gh --attach` takes only images and media
+5. **Attach the file in the browser**, with `qingyi:secure-browsing`. Never paste the patch as text:
+   that changes its line endings. `gh --attach` takes only images and media
    and needs push access
    (https://docs.github.com/en/github-cli/github-cli/attaching-files-with-github-cli). The browser
    takes `.patch`, not `.diff`, up to 25 MB
