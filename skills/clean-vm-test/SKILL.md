@@ -68,8 +68,8 @@ Get-VMSnapshot -VMName * | Select-Object VMName, Name
    Every run restores `clean` first.
    With `-Gpu` it restores `clean-gpu` and attaches the card. Run both passes when the
    app draws with Direct3D: they are two different user machines. In a release run the
-   second pass is the selection the project's facts name (`qingyi:ship-release`, "The
-   passes").
+   second pass is the selection the project's facts name (`qingyi:ship-release`,
+   `references/kinds/windows-app.md`, "The passes").
    Keep the run short and timed: see "Keep the run fast" below.
 5. **Read every screenshot** the run saved, to find defects and not to confirm the
    cases: "Read to find defects" below. The script judges exit codes, files, processes
