@@ -1,6 +1,6 @@
 # Which Coding Skill for Which Case
 
-One process for each case: take the first row that fits and run that skill alone. This table replaces the skills of `superpowers` for the same cases (brainstorming, writing-plans, systematic-debugging, test-driven-development, requesting-code-review), as their own text allows. `superpowers:using-git-worktrees` stays in use.
+Take the first row that fits the step you are at, and run that one skill. When it ends, look again for the next step: a new pane goes through `choose-look`, then `implement`. No step runs two processes. This table replaces the skills of `superpowers` for the same cases (brainstorming, writing-plans, systematic-debugging, test-driven-development, requesting-code-review), as their own text allows. `superpowers:using-git-worktrees` stays in use.
 
 Call a skill as `mattpocock-skills:<name>`. **(read)** marks one that the Skill tool refuses; the user allows it all the same: read `SKILL.md` in the folder `<name>` of the newest version below `~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/*/skills/*/`, and follow it.
 
@@ -13,16 +13,16 @@ Call a skill as `mattpocock-skills:<name>`. **(read)** marks one that the Skill 
 | Logic with exact rules: money, parsing, data, permissions | `tdd` |
 | The shape of a module or an interface, a refactoring | `codebase-design` |
 | Which library or technology, facts about an API | `research` |
+| Someone else has to decide, such as a colleague | `to-questionnaire` (read). The user sends it |
+| Steps that only the user can do: sign-ins, keys | `wizard` |
+| The text of a pull request | `pr` |
+| Issues from other people | `triage` (read) |
+| Agent files or skills are written or changed | `writing-for-agents` |
+| The user did not understand a message | `wait-what` (read) |
+| Work goes on in another session | `handoff` (read). In Home, the brief of `run-task` instead |
 | The goal is settled and fits one session | `implement` (read) |
 | The goal is settled and takes more than one session | `to-spec` (read), `to-tickets` (read), then `implement-spec` (read) |
 | Huge and unclear: a rewrite, a new product | `wayfinder` (read) |
-| The text of a pull request | `pr` |
-| Steps that only the user can do: sign-ins, keys | `wizard` |
-| Work goes on in another session | `handoff` (read). In Home, the brief of `run-task` instead |
-| Someone else has to decide, such as a colleague | `to-questionnaire` (read). The user sends it |
-| Issues from other people | `triage` (read) |
-| The user did not understand a message | `wait-what` (read) |
-| Agent files or skills are written or changed | `writing-for-agents` |
 | At the end, when a feature took three or more corrections or an agent failed twice at one thing | `retro` (read). What it finds about taste goes into `ui-taste.md` |
 
 - **Nothing goes public by itself.** `to-spec`, `to-tickets` and `triage` publish to an issue tracker: write local files instead, and ask before anything reaches GitHub, Jira or Notion.

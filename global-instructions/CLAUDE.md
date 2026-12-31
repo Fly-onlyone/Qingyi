@@ -72,7 +72,7 @@ Delegate work of about 5 or more tool calls, and work that would pull whole file
 
 ## Git
 
-- **Commits:** the skill `qingyi:commit`: Conventional Commits with a scope, imperative, under 72 characters. Chain add, commit and push with `&&`, and run no `git status` in the background meanwhile: it can hold the index lock.
+- **Commits:** Conventional Commits with a scope, imperative, under 72 characters, with the skill `qingyi:commit`. Answer its questions yourself: your own changes only, one commit for each scope, a push only where this file allows it. Chain add, commit and push with `&&`, and run no `git status` in the background meanwhile: it can hold the index lock.
 - **Save a patch** with `git diff --binary --output=<file>`, never through a PowerShell pipe, which changes its bytes. Check it with `git apply --check -R` before the original goes.
 - **Shared checkout:** before the session's first edit or state-changing git command in a repository, run `pwsh -NoProfile -File D:/Qingyi/global-instructions/scripts/busy-sessions.ps1`. When it lists a session, call `EnterWorktree` without asking and tell the user in one line. Skip this in a worktree, when the user wants the main checkout, and when the task acts on the checkout's own state (commit, push, stash, merge into it).
 - **Remove a worktree** without asking only when its branch is merged (`git fetch`, then `git merge-base --is-ancestor <branch> origin/<main>`) and nobody works in it (`busy-sessions.ps1 -In <path>`, and no agent of yours). Otherwise only when the user explicitly asks. Never pass `--force`.
