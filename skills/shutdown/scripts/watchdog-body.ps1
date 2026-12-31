@@ -5,14 +5,6 @@
 # that watchdog.ps1) and $power (the path of its power.ps1).
 . "$PSScriptRoot/common.ps1"
 
-# A log that cannot be written must not end the watch.
-function Add-LogEntry {
-    param([string]$Text)
-    foreach ($try in 1..5) {
-        try { Add-Content -LiteralPath $logFile -Value "$([DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss')) $Text" -ErrorAction Stop; return } catch { Start-Sleep -Milliseconds 100 }
-    }
-}
-
 # A time as the user gives it, as UTC. A time of day is the next one to come:
 # "01:00" said at 22:00 is tomorrow. One that passed a few minutes ago is not:
 # it has just come, also when midnight lies between.
@@ -30,29 +22,6 @@ function ConvertTo-Time {
     if ($time.AddMinutes($pauseMargin) -le $Now) { throw "$Text is in the past; it is $(Format-Time $Now) now. Check the date" }
     if ($time -gt $Now.AddHours($MaxHours)) { throw "$Text is more than $MaxHours hours ahead. Check the date" }
     $time
-}
-
-function Format-Watchdog {
-    param($State)
-    "$($State.action) once session $($State.sessionId) has stopped for $($State.idleMinutes) minutes$(if ($State.notBeforeText) { ", not before $($State.notBeforeText)" })$(if ($State.dryRun) { ' (dry run)' })"
-}
-
-# End the watchdog, and a countdown that it has begun: power.ps1 is a process of
-# its own, and Windows counts down to a shutdown by itself.
-function Stop-Watchdog {
-    param($State, [switch]$Replaced)
-    Stop-Process -Id $State.pid -Force -ErrorAction SilentlyContinue
-    $running = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $([int]$State.pid)" | Where-Object { $_.CommandLine -like "*power.ps1*" })
-    $running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-    if ($running -and $State.action -eq "Shutdown" -and -not $State.dryRun) { & shutdown.exe /a 2>&1 | Out-Null }
-    if ($Replaced) {
-        # The record is the new one's, and so is the line in the log.
-        if ($running) { Add-LogEntry "the countdown of process $($State.pid) is called off" }
-    } else {
-        Remove-Item $stateFile -Force -ErrorAction SilentlyContinue
-        Add-LogEntry "stopped (was: $($State.action) for session $($State.sessionId))$(if ($running) { ', and its countdown' })"
-    }
-    "stopped: $(Format-Watchdog $State)$(if ($running) { '. Its countdown had begun and is called off' })"
 }
 
 # Run power.ps1 as the watchdog was told to. Gives its lines; its exit code is
@@ -239,9 +208,10 @@ try { while ($true) {
     $lastPhase = $phase
 
     # The time to give up starts when the user's time has come and no other
-    # session pauses: both can last longer than -GiveUpMinutes.
+    # session pauses: both can last longer than -GiveUpMinutes. A session that is
+    # at work again after its pause does not stop that clock.
     $early = $now -lt $earliest
-    if ($stoppedSince -and ($early -or $paused)) { $stoppedSince = $now }
+    if ($stoppedSince -and ($early -or ($paused | Where-Object { -not $_.atWork }))) { $stoppedSince = $now }
 
     if ($idleSince -and ($now - $idleSince).TotalMinutes -ge $IdleMinutes) {
         # What holds the action back is waited out.

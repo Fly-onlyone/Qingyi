@@ -73,6 +73,7 @@ if ($DryRun -and -not $StopWhenBusy) {
 }
 
 Enable-KeepAwake
+Stop-OwnWatchdog
 if ($DryRun) {
     "dry run: the wait of $DelaySeconds seconds would start now"
 } elseif ($Action -eq "Hibernate") {

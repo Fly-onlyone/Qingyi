@@ -90,7 +90,7 @@ pwsh -NoProfile -File <skill>/scripts/power.ps1 -Action <Sleep|Hibernate>
 
 The script looks for a reason to refuse all through the wait too, and calls it off when one comes up (exit code 10, 11 or 13). What the script cannot read counts as a refusal too.
 
-When a watchdog is running whose time is not still ahead, stop it first (section 6), so that it does not act a second time after the machine wakes.
+It stops this session's own watchdog itself; run no `-Stop` before it. When the wait is then called off and the request still stands, start the watchdog again (section 6).
 
 Never call `Stop-Computer`, `shutdown /h`, `rundll32 powrprof.dll,SetSuspendState` or the like directly: the script holds the wait, the notice and the checks.
 
@@ -121,7 +121,7 @@ Its log is `qingyi-power-watchdog.log` in the Claude Code config folder (`~/.cla
 
 ### A pause at the usage limit
 
-A session that waits for its limit to reset and then goes on has not ended. Until ten minutes after the time it goes on, no watchdog acts, whichever session it watches, and `power.ps1` of another session refuses (exit code 11). After that it counts as before, so one that never came back holds the machine no longer. There are two kinds:
+A session that waits for its limit to reset and then goes on has not ended. Until ten minutes after the time it goes on, no watchdog acts, whichever session it watches, and `power.ps1` of another session refuses (exit code 11). After that it counts as before, so one that never came back holds the machine no longer. One that came back holds the action back until that turn ends, for five hours at most. There are two kinds:
 
 - **Claude Code's own wait** ("Continuing automatically at 3:45pm"), in an interactive session with a claude.ai login. The scripts read it from the transcript. Nothing to do. A wait that names no time counts for five hours.
 - **A timer that the session set itself**, a one-shot `CronCreate` for after the reset. The scripts cannot see it: Claude Code's record of a session lists only timers that already ran. Declare it, as the last command before the turn ends, with the run time that `CronCreate` gave back, also when this session has no watchdog, because another one may have:
@@ -151,7 +151,7 @@ An armed watchdog keeps the machine awake through a pause; a declaration alone d
 - **Start it at the moment the user asks**, also while a guest runs. Putting the start off leaves that time without cover.
 - **Sleep suits it better than a shutdown.** A session cut off at a usage limit often has unfinished work; sleep keeps the session and its open programs.
 - **Tell the user it is armed**, in one line, with how to stop it.
-- **Stop it** (`-Stop`) when the user takes the request back, and before running `power.ps1` directly at the end, unless it has a time that is still ahead.
+- **Stop it** (`-Stop`) when the user takes the request back.
 - **Check it after a long break**: `-Status` at the start of a resumed session. A watchdog from an earlier request that no longer stands is stopped. One that is gone is not started again (section 1). When the log shows that the watchdog acted while the session was away, tell the user in one line what it did and when: they may not know why the machine went down.
 
 ## 7. Taking it back

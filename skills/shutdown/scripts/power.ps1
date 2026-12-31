@@ -56,6 +56,7 @@ if ($DryRun -and -not $StopWhenBusy) {
 # Windows may put an idle machine to sleep in the middle of the countdown; the
 # shutdown would then hit whoever wakes it.
 Enable-KeepAwake
+Stop-OwnWatchdog
 if ($DryRun) {
     "dry run: the countdown of $DelaySeconds seconds would start now"
 } else {

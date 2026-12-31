@@ -13,6 +13,9 @@ $pauseFolder = Join-Path $config "qingyi-power-pauses"
 # How many minutes after its time a paused session may still come back, and a
 # time that somebody gives counts as just come, not as past.
 $pauseMargin = 10
+# For how many hours a session that went on after its pause can hold a sleep back
+# with the same turn: one window of the usage limit. A turn may also hang.
+$backHours = 5
 
 function Format-Time {
     param([DateTime]$Utc)
@@ -49,7 +52,13 @@ function Write-Json {
 # The process that a file belongs to, or nothing when it is gone. A file last
 # written before Windows started, or before that process did, is a leftover of an
 # earlier process with the same number. A crash can leave one full of zeros.
-$boot = [DateTime]::UtcNow.AddMilliseconds(-[Environment]::TickCount64)
+# Not from the tick count: it leaves out the time asleep, and after a sleep every
+# live file would look like a leftover. Of two sources the earlier one counts, and
+# with none every file counts as live.
+$boot = try {
+    @((Get-CimInstance Win32_OperatingSystem).LastBootUpTime, (Get-CimInstance Win32_Process -Filter "ProcessId = 4").CreationDate |
+            Where-Object { $_ } | Sort-Object)[0].ToUniversalTime()
+} catch { [DateTime]::MinValue }
 function Get-Owner {
     param([int]$Id, [string]$Path)
     $written = [IO.File]::GetLastWriteTimeUtc($Path)
@@ -73,6 +82,49 @@ function Get-Watchdog {
 function Test-TimeAhead {
     param($Watchdog)
     [bool]$Watchdog.notBefore -and [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -lt $Watchdog.notBefore
+}
+
+# A log that cannot be written must not end the watch.
+function Add-LogEntry {
+    param([string]$Text)
+    foreach ($try in 1..5) {
+        try { Add-Content -LiteralPath $logFile -Value "$([DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss')) $Text" -ErrorAction Stop; return } catch { Start-Sleep -Milliseconds 100 }
+    }
+}
+
+function Format-Watchdog {
+    param($State)
+    "$($State.action) once session $($State.sessionId) has stopped for $($State.idleMinutes) minutes$(if ($State.notBeforeText) { ", not before $($State.notBeforeText)" })$(if ($State.dryRun) { ' (dry run)' })"
+}
+
+# End the watchdog, and a countdown that it has begun: power.ps1 is a process of
+# its own, and Windows counts down to a shutdown by itself.
+function Stop-Watchdog {
+    param($State, [switch]$Replaced)
+    Stop-Process -Id $State.pid -Force -ErrorAction SilentlyContinue
+    $running = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $([int]$State.pid)" | Where-Object { $_.CommandLine -like "*power.ps1*" })
+    $running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    if ($running -and $State.action -eq "Shutdown" -and -not $State.dryRun) { & shutdown.exe /a 2>&1 | Out-Null }
+    if ($Replaced) {
+        # The record is the new one's, and so is the line in the log.
+        if ($running) { Add-LogEntry "the countdown of process $($State.pid) is called off" }
+    } else {
+        Remove-Item $stateFile -Force -ErrorAction SilentlyContinue
+        Add-LogEntry "stopped (was: $($State.action) for session $($State.sessionId))$(if ($running) { ', and its countdown' })"
+    }
+    "stopped: $(Format-Watchdog $State)$(if ($running) { '. Its countdown had begun and is called off' })"
+}
+
+# For a power.ps1 that a session runs itself as its last step: its own watchdog
+# would act a second time. Not a step of its own before, since nothing would keep
+# the machine awake between the two. Call it after Enable-KeepAwake.
+function Stop-OwnWatchdog {
+    # With a turn mark it is the watchdog that calls.
+    if ($StopWhenBusy) { return }
+    $watchdog = Get-Watchdog
+    if (-not $watchdog -or $watchdog.sessionId -ne $SessionId) { return }
+    Stop-Watchdog $watchdog
+    "that was the watchdog of this session; when the action is called off and the request still stands, start it again"
 }
 
 # Every running session's record: one file per session, named after its process,
@@ -159,8 +211,8 @@ function Get-LimitWait {
 # Claude Code continues when its usage limit resets, and one that set a timer
 # and said so with "watchdog.ps1 -PauseUntil", which leaves a note. A pause ends
 # with its session, since the wait and the timer do, and shortly after its time,
-# but not before the turn ends in which the session went on. It never counts for
-# more than a day ahead. Times are UTC.
+# but not before the turn ends in which the session went on (atWork), $backHours at
+# most. It never counts for more than a day ahead. Times are UTC.
 function Get-PausedSession {
     param($Sessions)
     $now = [DateTime]::UtcNow
@@ -179,7 +231,10 @@ function Get-PausedSession {
             if ($session.sessionId -eq $SessionId) { $pauses = @($pauses | Where-Object { $now -lt $_.at }) }
             foreach ($pause in $pauses) {
                 $since = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$session.statusUpdatedAt).UtcDateTime
-                if ($session.statusUpdatedAt -and $now -ge $pause.at -and $since -le $pause.counts) { $pause.counts = $now.AddMinutes($pauseMargin) }
+                if ($session.statusUpdatedAt -and $now -ge $pause.at -and $now -lt $pause.at.AddHours($backHours) -and $since -le $pause.counts) {
+                    $pause.counts = $now.AddMinutes($pauseMargin)
+                    $pause.atWork = $true
+                }
             }
         }
         $last = $pauses | Where-Object { $now -lt $_.counts -and $_.at -lt $now.AddHours(24) } | Sort-Object { $_.counts } | Select-Object -Last 1
@@ -189,6 +244,7 @@ function Get-PausedSession {
                 name      = if ($session.name) { $session.name } else { $session.sessionId }
                 at        = $last.at
                 counts    = $last.counts
+                atWork    = [bool]$last.atWork
             }
         }
     }
