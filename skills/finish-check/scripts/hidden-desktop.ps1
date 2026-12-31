@@ -4,9 +4,8 @@
 # Prints the script's output. Exits with the script's exit code, 1 when it throws, 124 after the
 # timeout.
 #
-# Only windows that the processor draws have content there: WinForms, Win32, and WPF once the app
-# sets RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly (behind a development option).
-# GPU-drawn windows (GPUI, WinUI 3, Electron) come out blank: start those off every monitor.
+# GPUI draws there as it is; WPF once the app sets RenderOptions.ProcessRenderMode =
+# RenderMode.SoftwareOnly (behind a development option), or its pictures come out blank.
 param(
     [Parameter(Mandatory)][string]$Script,
     [int]$TimeoutSec = 900

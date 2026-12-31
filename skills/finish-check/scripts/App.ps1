@@ -6,8 +6,8 @@
 #   Invoke-AppElement $app 'Tags'          # UI Automation: name or automation id
 #   Save-AppShot $app out/open.png         # menus and popups of the app included
 #   Stop-App $app
-# Run that script through hidden-desktop.ps1 when the app can draw there; otherwise start the app
-# with its own option that opens every window unactivated and off every monitor.
+# Run that script through hidden-desktop.ps1. An app that comes out blank there has to open its
+# windows unactivated and off every monitor by an option of its own.
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing.Common, System.Windows.Forms
 Add-Type -TypeDefinition @'
 using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
@@ -152,6 +152,9 @@ function Send-AppClick($App, [int]$X, [int]$Y, [switch]$Right, [string]$Title = 
     $window = Get-AppWindow $App $Title; $point = [IntPtr](($Y -shl 16) -bor $X)
     $down, $up, $key = if ($Right) { 0x204, 0x205, 2 } else { 0x201, 0x202, 1 }
     foreach ($m in @(0x200, 0), @($down, $key), @($up, 0)) { $null = [AppWin]::PostMessageW($window, $m[0], $m[1], $point); Start-Sleep -Milliseconds 40 }
+}
+function Send-AppHover($App, [int]$X, [int]$Y, [string]$Title = '.') {
+    $null = [AppWin]::PostMessageW((Get-AppWindow $App $Title), 0x200, 0, [IntPtr](($Y -shl 16) -bor $X))
 }
 function Send-AppKey($App, [Windows.Forms.Keys]$Key, [string]$Title = '.') {
     $window = Get-AppWindow $App $Title

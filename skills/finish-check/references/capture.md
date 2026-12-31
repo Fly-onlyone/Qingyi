@@ -10,7 +10,8 @@ under test never takes the user's focus, keyboard or mouse, and never shows on t
 |---|---|---|---|
 | Web page, Electron or Tauri front end served by its dev server | headless browser (Playwright) | the browser's own clicks and keys | `page.screenshot()` |
 | WPF, WinForms, Win32 | `scripts/hidden-desktop.ps1` | UI Automation | `Save-AppShot` |
-| GPUI, WinUI 3 and others drawn by the graphics card | the app's own option that opens every window unactivated and off every monitor | GPUI: posted clicks and keys, or a test hook. WinUI 3: UI Automation | `Save-AppShot` |
+| GPUI | `scripts/hidden-desktop.ps1` | `Send-AppClick` and `Send-AppKey`; with `gpui-kit`, its `driver` feature, which finds controls by label | `Save-AppShot`, or `screenshot` of the driver |
+| WinUI 3 and others | `scripts/hidden-desktop.ps1`; when the picture is blank, an option of the app that opens every window unactivated and off every monitor | UI Automation | `Save-AppShot` |
 | What none of these reaches: installer, tray, real focus, screen scaling | a virtual machine: the `clean-vm-test` skill | | |
 
 On macOS, Linux and phones, take the calls from the stack recipes of `temp-style-editor`
@@ -43,8 +44,8 @@ each picture.
   moves the window to the corner of the hidden desktop.
 - **A second window can come out blank** until `Set-AppSize` has made it draw.
 - **Rounded popups get black corners** in the picture. That is the capture and no fault of the app.
-- **A window off every monitor still opens its popups on one,** when the popup is a window of its
-  own (WPF, WinForms, Win32). Use the hidden desktop for those. GPUI draws popups inside its window.
+- **A window off every monitor is no replacement:** WPF, WinForms and Win32 still open their popups
+  on a monitor, and GPUI moves the window itself back onto one.
 
 ## Test hooks
 
@@ -56,7 +57,8 @@ debug build or an undocumented option, and are worth keeping: the next feature n
 ## Reaching the awkward states
 
 - **long, many, empty:** three data folders that the script writes, not clicks.
-- **hover:** posted mouse moves reach GPUI and Win32, not WPF. There a test hook sets the state.
+- **hover:** `Send-AppHover $app 80 70` reaches GPUI and Win32, not WPF. There a test hook sets the
+  state.
 - **zoom:** the app's own zoom. In a web page, 200 % is a window of half the width at
   `deviceScaleFactor: 2`.
 - **crowded:** open every pane first, then set the smallest size at which they are all still open.
