@@ -46,11 +46,26 @@ function Write-Json {
     throw $problem
 }
 
+# The process that a file belongs to, or nothing when it is gone. A file last
+# written before Windows started, or before that process did, is a leftover of an
+# earlier process with the same number. A crash can leave one full of zeros.
+$boot = [DateTime]::UtcNow.AddMilliseconds(-[Environment]::TickCount64)
+function Get-Owner {
+    param([int]$Id, [string]$Path)
+    $written = [IO.File]::GetLastWriteTimeUtc($Path)
+    if ($written -lt $boot) { return }
+    $process = Get-Process -Id $Id -ErrorAction SilentlyContinue
+    # Not every process tells when it started. Such a one counts as the owner.
+    try { $started = $process.StartTime.ToUniversalTime() } catch { $started = $written }
+    if ($started -le $written) { $process }
+}
+
 # The watchdog on record, or nothing when its process is gone or is some other
 # program that got the same process id.
 function Get-Watchdog {
+    if ([IO.File]::GetLastWriteTimeUtc($stateFile) -lt $boot) { return }
     $state = Read-Json $stateFile
-    if (-not $state) { return }
+    if (-not $state -or -not (Get-Owner $state.pid $stateFile)) { return }
     $process = Get-CimInstance Win32_Process -Filter "ProcessId = $([int]$state.pid)"
     if ($process.CommandLine -like "*watchdog.ps1*") { $state }
 }
@@ -67,9 +82,9 @@ function Get-LiveSession {
     if (-not (Test-Path $folder)) { throw "there is no $folder" }
     foreach ($file in [IO.Directory]::GetFiles($folder, "*.json")) {
         $id = [IO.Path]::GetFileNameWithoutExtension($file) -as [int]
-        if ($id -and -not (Get-Process -Id $id -ErrorAction SilentlyContinue)) { continue }
+        if ($id -and -not (Get-Owner $id $file)) { continue }
         $record = Read-Json $file
-        if ($record.pid -and (Get-Process -Id $record.pid -ErrorAction SilentlyContinue)) { $record }
+        if ($record.pid -and (Get-Owner $record.pid $file)) { $record }
     }
 }
 
@@ -85,9 +100,11 @@ function Get-TurnMark {
 # claude.ai login). The only trace is a line in the transcript: "Usage limit
 # reached (dot) set to continue automatically at 11:40am". The wait is over when
 # Claude answered after that line, when a line says so, and when the session was
-# closed and resumed since.
+# closed and resumed since. When Claude Code continued the session, it gives the
+# time of that.
 $waitStarts = '"content":"(Usage limit reached[^"]* continu(e|ing) automatically|Goal paused[^"]* continues automatically|<local-command-stdout>Claude Code will continue automatically)'
-$waitEnds = '"content":"(<local-command-stdout>)?(Automatic continue |The automatic continue at |Usage limit (reset|available again))'
+$waitEnds = '"content":"(<local-command-stdout>)?(Automatic continue |The automatic continue at )'
+$waitGoesOn = '"content":"Usage limit (reset|available again)'
 $limitWaits = @{}
 function Get-LimitWait {
     param($Session)
@@ -107,11 +124,13 @@ function Get-LimitWait {
             $end = [IO.StreamReader]::new($stream).ReadToEnd()
         } finally { $stream.Dispose() }
         $line = $null
+        $back = $false
         if ($end.Contains(" automatically")) {
             foreach ($text in $end.Split("`n")) {
-                if ($text -match $waitStarts) { $line = $text }
+                if ($text -match $waitStarts) { $line = $text; $back = $false }
+                elseif ($text -match $waitGoesOn) { $line = $text; $back = $true }
                 elseif ($text -match $waitEnds) { $line = $null }
-                elseif ($text.Contains('"type":"assistant"') -and $text.Contains('"isSidechain":false') -and
+                elseif (-not $back -and $text.Contains('"type":"assistant"') -and $text.Contains('"isSidechain":false') -and
                     -not $text.Contains('"isApiErrorMessage":true') -and -not $text.Contains('"model":"<synthetic>"')) { $line = $null }
             }
         }
@@ -119,11 +138,13 @@ function Get-LimitWait {
             $known.said = if ($line -match '"timestamp":"([^"]+)"') { [DateTimeOffset]::Parse($Matches[1]).UtcDateTime } else { $file.LastWriteTimeUtc }
             $formats = [string[]]("h:mmtt", "htt", "H:mm", "MMM d, h:mmtt", "MMM d, htt", "MMM d, H:mm")
             $at = [DateTime]::MinValue
-            if ($line -match ' automatically at (?<at>(?<day>[A-Z][a-z]{2} \d{1,2}, )?(\d{1,2}(:\d\d)?[ap]m|\d{1,2}:\d\d))' -and
+            if ($back) { $known.at = $known.said }
+            elseif ($line -match ' automatically at (?<at>(?<day>[A-Z][a-z]{2} \d{1,2}, )?(\d{1,2}(:\d\d)?[ap]m|\d{1,2}:\d\d))' -and
                 [DateTime]::TryParseExact($Matches.at, $formats, [cultureinfo]::InvariantCulture, "None", [ref]$at)) {
-                if (-not $Matches.day) { $at = $known.said.ToLocalTime().Date + $at.TimeOfDay }
-                # Said in the minute of the reset itself, the time is just past.
-                if ($at.ToUniversalTime() -lt $known.said.AddMinutes(-$pauseMargin)) { $at = if ($Matches.day) { $at.AddYears(1) } else { $at.AddDays(1) } }
+                # The first such time that is not past. Said in the minute of the
+                # reset itself it is just past, also when midnight lies between.
+                if (-not $Matches.day) { $at = $known.said.ToLocalTime().Date.AddDays(-1) + $at.TimeOfDay }
+                while ($at.ToUniversalTime() -lt $known.said.AddMinutes(-$pauseMargin)) { $at = if ($Matches.day) { $at.AddYears(1) } else { $at.AddDays(1) } }
                 $known.at = $at.ToUniversalTime()
             } elseif ($line -match ' automatically shortly') { $known.at = $known.said }
             # No time in it ("when the limit resets"): at most the 5-hour window.
@@ -137,21 +158,30 @@ function Get-LimitWait {
 # Those of the running sessions that pause and go on by themselves: one that
 # Claude Code continues when its usage limit resets, and one that set a timer
 # and said so with "watchdog.ps1 -PauseUntil", which leaves a note. A pause ends
-# with its session, since the wait and the timer do, and shortly after its time;
-# it never counts for more than a day ahead. Times are UTC.
+# with its session, since the wait and the timer do, and shortly after its time,
+# but not before the turn ends in which the session went on. It never counts for
+# more than a day ahead. Times are UTC.
 function Get-PausedSession {
     param($Sessions)
     $now = [DateTime]::UtcNow
     foreach ($session in $Sessions) {
         $pauses = @()
-        $note = Read-Json (Join-Path $pauseFolder "$($session.sessionId).json")
+        $path = Join-Path $pauseFolder "$($session.sessionId).json"
+        $note = if (Get-Owner $session.pid $path) { Read-Json $path }
         if ($note) {
             $at = [DateTimeOffset]::FromUnixTimeSeconds($note.at).UtcDateTime
-            # In a turn after that time, the session has come back.
-            if ($now -lt $at -or $session.status -ne "busy") { $pauses += @{ at = $at; counts = $at.AddMinutes($note.margin) } }
+            $pauses += @{ at = $at; counts = $at.AddMinutes($note.margin) }
         }
         $at = Get-LimitWait $session
         if ($at) { $pauses += @{ at = $at; counts = $at.AddMinutes($pauseMargin) } }
+        if ($session.status -eq "busy") {
+            # The session that asks has come back when it does so in a turn.
+            if ($session.sessionId -eq $SessionId) { $pauses = @($pauses | Where-Object { $now -lt $_.at }) }
+            foreach ($pause in $pauses) {
+                $since = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$session.statusUpdatedAt).UtcDateTime
+                if ($session.statusUpdatedAt -and $now -ge $pause.at -and $since -le $pause.counts) { $pause.counts = $now.AddMinutes($pauseMargin) }
+            }
+        }
         $last = $pauses | Where-Object { $now -lt $_.counts -and $_.at -lt $now.AddHours(24) } | Sort-Object { $_.counts } | Select-Object -Last 1
         if ($last) {
             [pscustomobject]@{

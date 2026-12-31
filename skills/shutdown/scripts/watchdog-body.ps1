@@ -15,19 +15,20 @@ function Add-LogEntry {
 
 # A time as the user gives it, as UTC. A time of day is the next one to come:
 # "01:00" said at 22:00 is tomorrow. One that passed a few minutes ago is not:
-# it has just come.
+# it has just come, also when midnight lies between.
 function ConvertTo-Time {
-    param([string]$Text, [int]$MaxHours)
+    param([string]$Text, [int]$MaxHours, [DateTime]$Now = [DateTime]::Now)
     $time = [DateTime]::MinValue
     if ([DateTime]::TryParseExact($Text, [string[]]("HH:mm", "H:mm"), [cultureinfo]::InvariantCulture, "None", [ref]$time)) {
-        $time = [DateTime]::Today + $time.TimeOfDay
-        if ($time.AddMinutes($pauseMargin) -le [DateTime]::Now) { $time = $time.AddDays(1) }
+        $time = $Now.Date.AddDays(-1) + $time.TimeOfDay
+        while ($time.AddMinutes($pauseMargin) -le $Now) { $time = $time.AddDays(1) }
     } elseif (-not [DateTime]::TryParseExact($Text, [string[]]("yyyy-MM-dd HH:mm", "yyyy-MM-dd HH:mm:ss"), [cultureinfo]::InvariantCulture, "None", [ref]$time)) {
         throw "cannot read the time '$Text': write HH:mm (24 hours) or yyyy-MM-dd HH:mm"
     }
     $time = $time.ToUniversalTime()
-    if ($time.AddMinutes($pauseMargin) -le [DateTime]::UtcNow) { throw "$Text is in the past; it is $(Format-Time ([DateTime]::UtcNow)) now. Check the date" }
-    if ($time -gt [DateTime]::UtcNow.AddHours($MaxHours)) { throw "$Text is more than $MaxHours hours ahead. Check the date" }
+    $Now = $Now.ToUniversalTime()
+    if ($time.AddMinutes($pauseMargin) -le $Now) { throw "$Text is in the past; it is $(Format-Time $Now) now. Check the date" }
+    if ($time -gt $Now.AddHours($MaxHours)) { throw "$Text is more than $MaxHours hours ahead. Check the date" }
     $time
 }
 
@@ -39,13 +40,18 @@ function Format-Watchdog {
 # End the watchdog, and a countdown that it has begun: power.ps1 is a process of
 # its own, and Windows counts down to a shutdown by itself.
 function Stop-Watchdog {
-    param($State)
+    param($State, [switch]$Replaced)
     Stop-Process -Id $State.pid -Force -ErrorAction SilentlyContinue
     $running = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $([int]$State.pid)" | Where-Object { $_.CommandLine -like "*power.ps1*" })
     $running | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     if ($running -and $State.action -eq "Shutdown" -and -not $State.dryRun) { & shutdown.exe /a 2>&1 | Out-Null }
-    Remove-Item $stateFile -Force -ErrorAction SilentlyContinue
-    Add-LogEntry "stopped (was: $($State.action) for session $($State.sessionId))$(if ($running) { ', and its countdown' })"
+    if ($Replaced) {
+        # The record is the new one's, and so is the line in the log.
+        if ($running) { Add-LogEntry "the countdown of process $($State.pid) is called off" }
+    } else {
+        Remove-Item $stateFile -Force -ErrorAction SilentlyContinue
+        Add-LogEntry "stopped (was: $($State.action) for session $($State.sessionId))$(if ($running) { ', and its countdown' })"
+    }
     "stopped: $(Format-Watchdog $State)$(if ($running) { '. Its countdown had begun and is called off' })"
 }
 
@@ -100,8 +106,8 @@ if ($Start) {
     if ($GiveUpMinutes -le $IdleMinutes) { throw "-GiveUpMinutes ($GiveUpMinutes) must be more than -IdleMinutes ($IdleMinutes)" }
     $earliest = if ($NotBefore) { ConvertTo-Time $NotBefore -MaxHours 168 }
     $old = Get-Watchdog
-    if ((Test-TimeAhead $old) -and -not $NotBefore) {
-        throw "not started: a watchdog with a time runs ($(Format-Watchdog $old)). Give -NotBefore too, with that time or with the user's new one. When the user took the time back, run -Stop first"
+    if ((Test-TimeAhead $old) -and -not $NotBefore -and -not $DropTime) {
+        throw "not started: a watchdog with a time runs ($(Format-Watchdog $old)). Give -NotBefore too, with that time or with the user's new one. When the user took the time back, add -DropTime"
     }
 
     # Fail now, in front of the session, not in an hour with nobody there,
@@ -113,8 +119,8 @@ if ($Start) {
 
     # Windows sleeps an idle machine within seconds once nothing keeps it awake:
     # this process does, from before the old loop ends until the new one runs.
+    # The old one ends only then: a start that fails must not cost it.
     Enable-KeepAwake
-    if ($old) { Stop-Watchdog $old }
     $arguments = @("-NoProfile", "-File", "`"$self`"", "-Run") + $passOn +
         @("-SessionId", $SessionId, "-IdleMinutes", $IdleMinutes, "-GiveUpMinutes", $GiveUpMinutes,
             "-GapSeconds", $GapSeconds, "-DelaySeconds", $DelaySeconds, "-Reason", "`"$($Reason.Replace('"', "'"))`"")
@@ -123,13 +129,15 @@ if ($Start) {
     $process = Start-Process pwsh -ArgumentList $arguments -WindowStyle Hidden -PassThru
     # The loop writes the record once it runs.
     $deadline = [DateTime]::UtcNow.AddSeconds(90)
-    while (($state = Read-Json $stateFile).pid -ne $process.Id) {
+    while (($state = Get-Watchdog).pid -ne $process.Id) {
         if ($process.HasExited -or [DateTime]::UtcNow -gt $deadline) {
             Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
-            throw "the watchdog did not start; none is running now"
+            $other = Get-Watchdog
+            throw "this watchdog did not start; $(if ($other) { "another one runs: $(Format-Watchdog $other)" } else { 'none is running now' })"
         }
         Start-Sleep -Milliseconds 300
     }
+    if ($old) { Stop-Watchdog $old -Replaced }
     "watchdog started (process $($process.Id)): $(Format-Watchdog $state). It keeps the machine awake until then. Stop it with -Stop. Log: $logFile"
     "A question or a permission prompt left open counts as stopped: $IdleMinutes minutes later the action starts$(if ($earliest) { ', if the time has come' }). A turn of this session during its wait of $DelaySeconds seconds calls it off."
     if ($refusal -in 10, 11) { "note: right now power.ps1 would refuse ($check). The watchdog waits for that to pass, up to $GiveUpMinutes minutes after the session stops." }
@@ -151,8 +159,9 @@ $state = [ordered]@{
     dryRun        = [bool]$DryRun
     startedAt     = [DateTime]::Now.ToString("yyyy-MM-dd HH:mm:ss")
 }
+$old = Get-Watchdog
 Write-Json $stateFile $state
-Add-LogEntry "started (process $PID): $(Format-Watchdog $state)"
+Add-LogEntry "started (process $PID): $(Format-Watchdog $state)$(if ($old) { ", in place of process $($old.pid)" })"
 
 # The loop. Its own clock, not the record's: the record's time stamp also moves
 # when the session only changes its name.
@@ -163,8 +172,15 @@ $lastPhase = $null
 $lastPause = $null      # the pause of the session at the last look
 $refused = $null        # why the action last had to wait, to log it once
 $lastLook = [DateTime]::UtcNow
-while ($true) {
+try { while ($true) {
     Enable-KeepAwake
+    # One watchdog at a time: the one on record. Two starts at the same moment
+    # would leave two, and -Stop ends only the one it can see.
+    try { $holder = Read-Json $stateFile } catch { $holder = $state }
+    if ($holder.pid -ne $PID) {
+        Add-LogEntry "process $PID ends: $(if ($holder) { "the watchdog on record is process $($holder.pid)" } else { 'its record is gone' })"
+        return
+    }
     $now = [DateTime]::UtcNow
     $gap = ($now - $lastLook).TotalSeconds
     $lastLook = $now
@@ -269,5 +285,5 @@ while ($true) {
     }
 
     Start-Sleep -Seconds 20
-}
+} } catch { Add-LogEntry "ended on an error, nothing was done: $($_.Exception.Message) ($($_.InvocationInfo.PositionMessage -replace '\s+', ' '))" }
 Remove-Item $stateFile -Force -ErrorAction SilentlyContinue

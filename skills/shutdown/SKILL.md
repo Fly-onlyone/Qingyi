@@ -59,7 +59,7 @@ Turn the time into a full date when the user says it, and use that form in every
 - **The last step, the time still ahead**: do the checks of section 4, then leave the watchdog that runs with this time, or start one with `-NotBefore`, and end the turn. It replaces the `power.ps1` call, also the one in a skill that sent you here.
 - **The last step, the time passed**: section 5.
 - **The user names another time**: start the watchdog again with it; it replaces the first.
-- **The time belongs to the user, not to a session.** While a watchdog with a time runs, `power.ps1` of every session refuses (exit code 13), and a `-Start` without `-NotBefore` is refused. Pass the time on. `-Stop` drops it, so stop such a watchdog only when the user took the time or the action back.
+- **The time belongs to the user, not to a session.** While a watchdog with a time runs, `power.ps1` of every session refuses (exit code 13), and a `-Start` without `-NotBefore` is refused. Pass the time on. When the user took back the time but not the action, run `-Start -DropTime`: that one command replaces the watchdog. `-Stop` and then `-Start` leaves some seconds in which Windows can put the machine to sleep. Run `-Stop` only when the user took the action back.
 
 ## 4. Before the action
 

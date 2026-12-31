@@ -49,7 +49,10 @@ param(
     # Do nothing before this time, whatever happens to the session. Written like
     # -PauseUntil, at most a week ahead.
     [string]$NotBefore,
-    # Internal: the same for -Run, in a form that no culture or clock change bends.
+    # With -Start: the user took back the time of the watchdog that runs. Without it
+    # a start that names no time does not replace one that has a time.
+    [switch]$DropTime,
+    # Internal: -NotBefore for -Run, in a form that no culture or clock change bends.
     [long]$NotBeforeUnix,
     # How long after the session stopped the watchdog keeps waiting for what
     # holds the action back (a background command, a guest, another session).

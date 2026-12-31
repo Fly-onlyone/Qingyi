@@ -69,8 +69,10 @@ $spans = [System.Collections.Generic.List[object]]::new()
 $open = $null
 foreach ($line in $lines) {
     if ($line.Text -match "^started \(process (\d+)\): (\w+) once session (\S+)") {
-        # A start stops a watchdog that still runs and logs "stopped" first. So
-        # a span that is still open here lost its process without a line.
+        # A start names the watchdog it replaces (until 6.8.1 a "stopped" line came
+        # first). Any other span still open here lost its process without a line.
+        if ($open -and $line.Text -match ", in place of process \d+$") { $open.End = $line.Time; $open.Outcome = "replaced by the next one" }
+        [void]($line.Text -match "^started \(process (\d+)\): (\w+) once session (\S+)")
         $open = [pscustomobject]@{
             Start = $line.Time; End = $null; Outcome = $null; Action = $Matches[2]; Session = $Matches[3]
             DryRun = $line.Text -like "*(dry run)*"; Lines = [System.Collections.Generic.List[object]]::new()
@@ -79,7 +81,7 @@ foreach ($line in $lines) {
     }
     if (-not $open) { continue }
     $open.Lines.Add($line)
-    if ($line.Text -match "^stopped|^power\.ps1 ended|^power\.ps1 was ended|^gave up|the request is over|would not run") {
+    if ($line.Text -match "^stopped|^power\.ps1 ended|^power\.ps1 was ended|^gave up|the request is over|would not run|^ended on an error") {
         $open.End = $line.Time
         $open.Outcome = $line.Text
         $open = $null

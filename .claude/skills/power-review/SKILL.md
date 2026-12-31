@@ -81,7 +81,7 @@ This one happened on 2026-12-31 and was fixed after it:
 
 | # | Fault | Came back when |
 |---|---|---|
-| 14 | A `-Start` that replaced a watchdog left the machine without a keep-awake for some seconds, and Windows put it to sleep for seven hours | a sleep with the reason "System Idle" within a minute after a "stopped" line that a "started" line follows |
+| 14 | A `-Start` that replaced a watchdog left the machine without a keep-awake for some seconds, and Windows put it to sleep for seven hours | a sleep with the reason "System Idle" within a minute of a "started … in place of process …" line, or after a "stopped" line that a "started" line follows |
 
 Also look at what the fixes added, which only real use can prove:
 
