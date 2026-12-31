@@ -338,7 +338,7 @@ ROWS = (
     ("Grep and Glob calls", "grep_glob", "{:.0f}"),
     ("file edits", "edits", "{:.0f}"),
     ("IDE file checks per 100 edits", "checks_per_100_edits", "{:.1f}"),
-    ("editing sessions with a file check", "checked_session_pct", "{:.0f}%"),
+    ("editing sessions with an IDE file check", "checked_session_pct", "{:.0f}%"),
     ("IDE format calls", "reformat", "{:.0f}"),
     ("WebSearch, main thread", "main_websearch", "{:.0f}"),
     ("WebSearch, subagents", "sub_websearch", "{:.0f}"),

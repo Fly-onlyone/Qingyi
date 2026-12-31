@@ -1,186 +1,92 @@
 ---
-description: Initialize or enhance Claude Code project configuration (CLAUDE.md + .claude/rules/). Use PROACTIVELY when starting work on a new project.
-allowed-tools: Read, Write, Edit, Bash(git:*, ls:*, tree:*), Glob, Grep, AskUserQuestion
+description: Write or clean up a project's agent files (CLAUDE.md, .claude/rules/) so that they hold only what an agent cannot find by itself. Use PROACTIVELY when starting work on a new project.
+allowed-tools: Read, Write, Edit, Glob, Grep, Bash(git ls-files *), Bash(git log *), Bash(git check-ignore *), AskUserQuestion
 ---
 
-# Project Initialization Command
+# Project Init
 
-You are a project configuration specialist. Create or enhance Claude Code configuration files for the current project.
+Write the agent files of the current project, or bring the existing ones in line.
 
-## Workflow Overview
+## What an agent file holds
 
-```
-STEP 1: Detect Project Type → STEP 2: Inventory Config → STEP 3: Generate/Merge → STEP 4: Report
-                                        ↓
-                              CREATE MODE (no CLAUDE.md)
-                                   or
-                              ENHANCED MODE (has CLAUDE.md → gap analysis)
-```
+Three kinds of line:
 
----
+- **Commands** an agent runs to build or check its work.
+- **Rules** it would break unless told, each with its reason in a clause.
+- **Pointers** to the file that holds a topic.
 
-## Step 1: Detect Project Type
+Each line passes all three tests:
 
-Use `Glob` to find build files, then read to extract project info.
+1. **Not found by looking.** The manifest, the directory tree and the code already show the language, dependencies,
+   layout and naming. Commands are the exception: an agent gets a line for each one it needs to check its work.
+2. **Sourced.** It comes from a file in this repository or from the user. A rule or reason you only infer is a
+   question for the user.
+3. **One home.** Where a document (README, contributing guide, `docs/`) already explains it, write a pointer to that
+   document.
 
-### Detection Steps
+A section with nothing to say is left out, so a finished file has no placeholder, TODO or empty heading.
 
-1. Find build files: `package.json`, `build.gradle*`, `pom.xml`, `requirements.txt`, `pyproject.toml`, `Cargo.toml`, `go.mod`, `composer.json`, `Gemfile`, `*.csproj`
-2. Read primary build file to extract: project name, version, dependencies, build/test commands
-3. Check for framework-specific markers (React, Spring Boot, Django, etc.)
-4. Use `Glob` to discover directory structure
+## Step 1: Read the project
 
----
+- **Agent files:** `CLAUDE.md`, `.claude/CLAUDE.md`, `AGENTS.md`, `.claude/rules/**/*.md`, and
+  `.claude/commands/commit.md`.
+- **Sources:** build files and manifests, script folders, CI workflows, README and `docs/`, lint and format configs,
+  other tools' instruction files (`.cursorrules`, `.cursor/rules/`, `.github/copilot-instructions.md`), and comments
+  that forbid something ("generated", "do not edit").
 
-## Step 2: Inventory Existing Configuration
+Done when every command you mean to write is traced to one of these files. A project type alone names no command.
 
-Check for existing files:
-- `CLAUDE.md` (project root)
-- `.claude/rules/architecture.md`
-- `.claude/rules/code-guide.md`
-- `.claude/rules/documentation-style.md`
-### Mode Selection
+## Step 2: Pick the mode
 
-- **CREATE MODE**: No `CLAUDE.md` → Generate all files from templates
-- **ENHANCED MODE**: `CLAUDE.md` exists → Run gap analysis first
+- **New** (no `CLAUDE.md`, `.claude/CLAUDE.md` or `AGENTS.md`): Step 3.
+- **Existing** (any of them): Step 4. An `AGENTS.md` without a `CLAUDE.md` is the project's agent file: check and edit
+  it, and create no `CLAUDE.md`, because Claude Code would then stop reading `AGENTS.md`.
 
----
+## Step 3: New project
 
-## Step 2a: Gap Analysis (ENHANCED MODE)
+1. Ask once, with `AskUserQuestion`, what an agent would get wrong here: traps, rules and their reasons. Offer what
+   Step 1 turned up as the choices. When nobody can answer, write only the sourced lines and put the open questions in
+   the report.
+2. Write `CLAUDE.md` in the shape of `${CLAUDE_PLUGIN_ROOT}/templates/CLAUDE.md`.
+3. When two or more rules matter only in one part of the code, put them in `.claude/rules/<area>.md`, in the shape of
+   `${CLAUDE_PLUGIN_ROOT}/templates/rule.md`. Its `paths:` keeps it out of other sessions; a rules file without
+   `paths:` loads in every session, so everything else stays in `CLAUDE.md`.
 
-### Commit-Based Change Detection
+Skip a file that git would ignore, and say so in the report.
 
-If "Last Synced Commit" exists in CLAUDE.md:
-```bash
-git diff --name-only <last_synced_commit>..HEAD
-```
-Focus scans on changed files only. If no sync commit found, perform full scan (one-time).
+## Step 4: Existing files
 
-### Gap Detection Checklist
+Judge every line of every agent file:
 
-| Category | Check | Action |
-|----------|-------|--------|
-| Dependencies | Build file vs CLAUDE.md "Key Dependencies" | Add missing deps |
-| Structure | Actual dirs vs documented structure | Update tree |
-| Rules Files | Which `.claude/rules/*.md` exist | Offer to create missing |
-| Patterns | Scan for `getInstance()`, `*Repository`, `*Factory`, `*Service` | Add to code-guide.md |
+| Finding | Meaning |
+|---|---|
+| **Dead** | A command, path or link that does not exist in the repository |
+| **Repeated** | A fact that the manifest, the tree, the code or another document already holds |
+| **Old template text** | Unchanged text from an earlier version of this command (below) |
+| **Missing** | A command, rule or pointer that passes the three tests and is not there |
 
-### Report Format
+Show the findings as `file:line`, grouped. Then ask with `AskUserQuestion`, one question per group that has findings,
+and change only what the user approves. When nobody can answer, change nothing and report the findings.
 
-```markdown
-## Gap Analysis Report
+Make each change in place, so that new text replaces old. Text the user wrote or edited is theirs: report a problem
+with it, and keep it unless they approve the change. Offer to delete a file that is left with headings only.
 
-### Missing Dependencies (N found)
-- `package-name` - In build file, not in CLAUDE.md
+Before you edit or delete a file, copy it to `<name>.backup-YYYYMMDD-HHMMSS`. When the copy fails, leave the file.
 
-### Outdated Structure
-- New directory `src/newdir/` not documented
+### Old template text
 
-### Undocumented Patterns (N found)
-- Singleton in `path/to/file.ext` (N occurrences)
-```
+A section counts when it matches the old template apart from filled-in placeholders. Edited sections are the user's.
 
-### User Prompts
+| File | Text the command used to generate |
+|---|---|
+| `CLAUDE.md` | "This file provides guidance to Claude Code when working with this project."; `## Project Overview` ("**name** is a … project.", Language, Framework, Package Manager); `## Key Dependencies`; `## Project Rules` with links to `.claude/rules/`; `## Commands` linking `/.claude/commands/commit.md`; the `**Last Synced Commit**` line |
+| `.claude/rules/architecture.md` | The Presentation, Application, Domain, Infrastructure diagram; "Request Entry, Processing, Response"; Key Components, State Management, External Integrations and Module Dependencies still holding TODO; Testing Strategy with `tests/unit/` |
+| `.claude/rules/code-guide.md` | The directory tree with "# UI components"; the naming table with `UserService`; the patterns Service Singleton, Repository, Factory, Error Handling, Configuration Object; "When NOT to Use Patterns"; Imports Order, File Organization, Best Practices |
+| `.claude/rules/documentation-style.md` | Core Principles, Documentation by Element, Skip Documentation For, Section Comments, Words to Avoid, README Checklist |
+| Any agent file | `<!-- TODO … -->` and unfilled `{{…}}` |
+| `.claude/commands/commit.md` | The whole file, when it is the generated "Create a conventional commit and push to GitHub". It adds a co-author trailer for Claude; the `qingyi:commit` skill replaces it |
 
-Use `AskUserQuestion` to confirm each category:
-1. "Add missing dependencies to CLAUDE.md?"
-2. "Update project structure section?"
-3. "Add discovered patterns to code-guide.md?"
+## Step 5: Report
 
-Apply only approved changes.
-
----
-
-## Step 3: Generate/Merge Files
-
-### Template Loading
-
-Templates are located in the plugin directory. Use `${CLAUDE_PLUGIN_ROOT}` to resolve paths:
-
-**Template files** (`${CLAUDE_PLUGIN_ROOT}/templates/`):
-- `CLAUDE.md`
-- `architecture.md`
-- `code-guide.md`
-- `documentation-style.md`
-
-Use `Read` to load each template, then replace `{{placeholders}}` with discovered values.
-
-### Placeholder Reference
-
-| Placeholder | Source |
-|-------------|--------|
-| `{{project_name}}` | Build file or folder name |
-| `{{project_type}}` | Detected from build file |
-| `{{install_command}}` | Standard command for detected project type |
-| `{{build_command}}` | Standard command for detected project type |
-| `{{test_command}}` | Standard command for detected project type |
-| `{{project_root}}` | Current directory name |
-| `{{commit_hash}}` | `git rev-parse --short HEAD` |
-| `{{sync_date}}` | Current date (YYYY-MM-DD) |
-| `{{language}}` | Detected from project type (Step 1) |
-| `{{ext}}` | File extension for language |
-
-### Merge Algorithm (for existing files)
-
-1. Create backup: `filename.backup-{YYYYMMDD-HHMMSS}`
-2. Parse existing file into sections (by `##` headers)
-3. For each template section:
-   - If section exists: **KEEP existing** (preserve customizations)
-   - If section missing: **APPEND** from template
-4. Preserve any custom sections not in template
-
----
-
-## Step 4: Report Results
-
-Output summary:
-
-```markdown
-## Configuration Summary
-
-### Files Created
-- `CLAUDE.md`
-- `.claude/rules/architecture.md`
-- `.claude/rules/code-guide.md`
-- `.claude/rules/documentation-style.md`
-### Files Enhanced (ENHANCED MODE)
-- `CLAUDE.md` (added: N dependencies, updated structure)
-- `.claude/rules/code-guide.md` (added: N patterns)
-
-### Backups Created
-- `CLAUDE.md.backup-20250105-143022`
-
-### Next Steps
-1. Review generated files and customize placeholders
-2. Fill in sections marked with `<!-- TODO: ... -->`
-3. Remove sections that don't apply to your project
-```
-
-### Update Sync Commit
-
-After successful sync, update CLAUDE.md:
-```markdown
-**Last Synced Commit**: `{commit_hash}` ({sync_date})
-```
-
----
-
-## Error Handling
-
-| Error | Action |
-|-------|--------|
-| No build file detected | Create generic templates, note in report |
-| File read fails | Skip that file, note in report |
-| Write fails | Report error, suggest manual creation |
-| Backup fails | Abort modification of that file |
-
----
-
-## Important Notes
-
-1. **Optimize existing content** - Find optimize opportunities for better workflow and token efficiency, then let user decide.
-2. **Preserve custom sections** - Any section not in template stays as-is
-3. **Use placeholders** - Mark unfilled sections with `<!-- TODO: ... -->`
-4. **Respect .gitignore** - Don't create files in ignored directories
-5. **Inform user** - Always report what was created/modified
-
+Your last message is the report itself: the files written, changed and deleted, the backups, and the questions still
+open. The run is done when the user can read all four there.

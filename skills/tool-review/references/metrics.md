@@ -6,6 +6,9 @@ its subagents follow it.
 
 Compare rates and shares between periods, not raw counts: the periods differ in length.
 
+The IDE rows, and "editing sessions with an IDE file check", count only calls to JetBrains IDE MCP servers. In a
+period without such calls, leave them out: their zeros say nothing about other editors, linters or language servers.
+
 ## Rows
 
 | Row | Meaning | Better |
@@ -24,7 +27,7 @@ Compare rates and shares between periods, not raw counts: the periods differ in 
 | IDE calls that failed | failed share of calls to JetBrains servers | lower; above 5% means the rules give wrong arguments |
 | IDE search calls vs Grep and Glob calls | which search route is used | matches the rule |
 | IDE file checks per 100 edits | `get_file_problems` calls per 100 Edit and Write calls | matches the rule; see cautions |
-| editing sessions with a file check | share of sessions with an edit that ran one check | higher, when a rule asks for checks |
+| editing sessions with an IDE file check | share of sessions with an edit that called `get_file_problems` | higher, when a rule asks for checks |
 | IDE format calls | `reformat_file` calls | matches the rule |
 | WebSearch, main thread / subagents | built-in web search calls | lower, when a rule prefers another route |
 | search skill calls | `Skill` calls whose skill name contains "search" | higher, when a rule prefers them |
@@ -65,8 +68,8 @@ Compare rates and shares between periods, not raw counts: the periods differ in 
   Check the IDE call count before reading the failure share or the checks per 100 edits.
 - **Edits include non-code files.** Markdown, JSON and notes count as edits and need no file
   check, so 100 checks per 100 edits is not the target. Compare periods, not against 100.
-- **A rule about "the end of a task" cannot be counted per edit.** Use the share of editing
-  sessions with a file check for it.
+- **A rule about "the end of a task" cannot be counted per edit.** Use the row
+  "editing sessions with an IDE file check" for it.
 - **The brief row is a pattern match.** It misses a tool named in plain words and counts any
   quoted `word:word`. Read it as a trend only.
 - **`gh` is counted wherever the text appears in a shell command**, including inside a quoted

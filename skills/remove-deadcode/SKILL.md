@@ -120,7 +120,7 @@ Run in sequence after all removals:
 2. **Type check** — catch broken type references (if the project uses static typing)
 3. **Build/compile** — verify all imports resolve and compilation succeeds
 4. **Test** — run the test suite to catch runtime breakage
-5. **IDE diagnostics** — if IDE MCP available, run `get_file_problems` on modified files
+5. **Editor diagnostics** — if the session has a language server or IDE tool that reports problems, check the modified files with it
 
 If ANY verification step reveals a new error in a file modified during removal, investigate
 immediately — likely a false positive that was incorrectly removed.

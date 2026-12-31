@@ -7,10 +7,10 @@
 
 ## Features
 
-- **`/qingyi:project-init` command** — Creates or enhances `CLAUDE.md` and `.claude/rules/` with intelligent gap analysis.
-  - **CREATE mode** generates all config files from templates when none exist.
-  - **ENHANCED mode** compares dependencies, structure, and patterns against existing docs and prompts before adding gaps.
-  - Auto-detects project type from build files (`package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, etc.).
+- **`/qingyi:project-init` command** — Writes or cleans up `CLAUDE.md` and `.claude/rules/`: only commands, rules and pointers an agent cannot find by itself.
+  - **A new project** gets one short `CLAUDE.md`, and a path-scoped rules file only where part of the code needs its own rules.
+  - **Existing files** are checked for dead commands and links, repeated facts, leftover text of the old templates and missing lines; nothing changes without your approval.
+  - Takes commands from the project's build files, scripts and CI workflows, never from the project type alone.
 - **Reusable skills** (auto-discovered by Claude Code):
   - `clean-vm-test` — Install a Windows package into a clean Hyper-V guest, drive it by keyboard and mouse, check the app's log after every case, hunt for bugs beyond the scripted cases, make room for the guest on a host that is short of memory without closing or asking for anything, keep screenshots and a recording, and publish the report as a Claude Artifact
   - `commit` — Conventional commits (asks before push)
