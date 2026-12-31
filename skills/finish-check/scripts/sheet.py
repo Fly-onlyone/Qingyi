@@ -8,7 +8,8 @@
   sheet.py init DIR --feature NAME [--look look.md] [--taste FILE] [--built PATH] [--base REF]
       Writes DIR/check.json with the rows to fill in: the states, the places, every bullet under
       "## Settled" in look.md, and every bullet of the taste file. Pictures go into DIR. The chosen
-      pictures beside look.md, chosen.png and chosen-<state>.png, are shown beside the built ones.
+      pictures beside look.md, chosen.png and chosen-<state or area>.png, are shown beside the
+      built ones.
 
   sheet.py build DIR
       Checks check.json. Lists each gap and exits 1, or writes DIR/sheet.html and exits 0.
@@ -16,7 +17,8 @@
 A row is closed by its picture ("open.png", or several: "open.png, tooltip.png") or by a reason in
 "skip"; a rule by a verdict ("yes", "n/a" or "left out") with its proof; a finding by its outcome
 ("fixed", "fixed, not seen again" or "left out: what the user will still see, and why"). PATH of --built is the file that a build
-replaces: for .NET the .dll, not the .exe.
+replaces: for .NET the .dll, not the .exe. A leftover such as TODO that belongs there goes into
+"leftovers_allowed" as {"part of the line": "why"}.
 
 Run it in the folder of the project. Both pages are one file without network access. Each picture
 has a number and a box for a comment, and one button copies all comments. Needs Python 3.11 or
@@ -38,6 +40,8 @@ STATES = {
     "theme": "the opposite theme (dark or light), with a menu or popup open",
     "open": "each menu, dropdown, tooltip and dialog of the feature, open",
     "keyboard": "keyboard focus on a control, beside a selected and a disabled one",
+    "hover": "the pointer on a button, a row and a chip or tab of the feature",
+    "motion": "three pictures while something of the feature opens",
     "inactive": "the window without the focus",
 }
 PLACES = {
@@ -53,7 +57,7 @@ PLACES = {
     "other views": "other lists, windows, exports and imports that show the same thing",
 }
 TOP = 7  # lines of "Left Out" that the user sees without a click
-LEFTOVERS = re.compile(r"\b(TODO|FIXME|XXX|lorem ipsum|coming soon|not implemented|LOOK-VERSION|TEMP-STYLE-EDITOR)\b", re.I)
+LEFTOVERS = re.compile(r"\b(TODO|FIXME|XXX|[Ll]orem ipsum|[Cc]oming soon|LOOK-VERSION|TEMP-STYLE-EDITOR)\b")
 
 
 def bullets(path, heading=None):
@@ -92,14 +96,17 @@ def init(args):
     settled = bullets(args.look, "Settled") if args.look else []
     if args.look and not settled:
         sys.exit(f'{args.look} has no bullets under "## Settled"')
-    chosen = {"normal": "chosen.png", **{state: f"chosen-{state}.png" for state in STATES if state != "normal"}} if args.look else {}
-    chosen = {state: Path(args.look).with_name(name).resolve() for state, name in chosen.items()}
+    found = sorted(Path(args.look).resolve().parent.glob("chosen*.png")) if args.look else []
+    chosen = {path.stem.removeprefix("chosen").lstrip("-") or "normal": str(path) for path in found}
+    # A model app is chosen area by area: each area is one more picture to take.
+    states = STATES | {name: "the same part as in the chosen picture" for name in chosen if name not in STATES}
     check = {
         "feature": args.feature,
-        "chosen": {state: str(path) for state, path in chosen.items() if path.exists()},
+        "chosen": chosen,
         "built": args.built or "",
         "base": args.base or "",
-        "states": [{"state": k, "means": v, "picture": "", "skip": ""} for k, v in STATES.items()],
+        "leftovers_allowed": {},
+        "states": [{"state": k, "means": v, "picture": "", "skip": ""} for k, v in states.items()],
         "places": [{"place": k, "means": v, "where": "", "skip": ""} for k, v in PLACES.items()],
         "left_out": None,
         "settled": rules(settled),
@@ -107,12 +114,12 @@ def init(args):
         "findings": None,
     }
     target.write_text(json.dumps(check, indent=2, ensure_ascii=False), encoding="utf-8")
-    print(f"{target}: {len(STATES)} states, {len(PLACES)} places, {len(settled)} settled, {len(check['taste'])} taste rules")
+    print(f"{target}: {len(states)} states, {len(PLACES)} places, {len(settled)} settled, {len(check['taste'])} taste rules")
 
 
 def inspect(check, folder):
-    """The gaps that stop the sheet, and the notes that are printed on it."""
-    gaps, notes, seen, sizes = [], {}, {}, {}
+    """The gaps that stop the sheet."""
+    gaps, seen, sizes = [], {}, {}
     built = Path(check["built"]) if check["built"] else None
     if built and not built.exists():
         gaps.append(f'"built": {built} does not exist')
@@ -138,7 +145,7 @@ def inspect(check, folder):
             if size[2] < 0.006:
                 gaps.append(f"state {name}: {picture} looks blank")
             if built and path.stat().st_mtime < built.stat().st_mtime:
-                notes[picture] = "older than the last build"
+                gaps.append(f"state {name}: {picture} is older than the last build, take it again")
     for name, wrong in (("narrow", lambda a, b: a >= b), ("wide", lambda a, b: a <= b)):
         if name in sizes and "normal" in sizes and wrong(sizes[name][0], sizes["normal"][0]):
             gaps.append(f"state {name}: {sizes[name][0]} px wide, normal is {sizes['normal'][0]} px")
@@ -150,7 +157,7 @@ def inspect(check, folder):
     for part in ("settled", "taste"):
         for row in check[part]:
             if row["verdict"] not in ("yes", "n/a", "left out"):
-                gaps.append(f'{part}: "{row["rule"][:70]}" has the verdict "{row["verdict"]}"')
+                gaps.append(f'{part}: "{row["rule"][:70]}" has the verdict "{row["verdict"]}", not yes, n/a or left out')
             elif not row["proof"].strip():
                 gaps.append(f'{part}: "{row["rule"][:70]}" has no proof')
     if check["findings"] is None:
@@ -159,8 +166,9 @@ def inspect(check, folder):
         if not re.match(r"fixed\b|left out: \S", row.get("outcome", "")):
             gaps.append(f'finding "{row["finding"][:70]}" is open')
     if check["base"]:
-        gaps += leftovers(check["base"], folder)
-    return gaps, notes
+        allowed = check.get("leftovers_allowed", {})
+        gaps += [gap for gap in leftovers(check["base"], folder) if not any(text in gap and why for text, why in allowed.items())]
+    return gaps
 
 
 def leftovers(base, folder):
@@ -176,9 +184,9 @@ def leftovers(base, folder):
         elif line.startswith("+") and LEFTOVERS.search(line):
             found.append(f"leftover in {name}: {line[1:].strip()[:90]}")
     top = run("rev-parse", "--show-toplevel").stdout.strip()
-    for name in run("ls-files", "--others", "--exclude-standard", "--full-name", ":/").stdout.splitlines():
+    for name in run("ls-files", "-z", "--others", "--exclude-standard", "--full-name", ":/").stdout.split("\0"):
         path = Path(top, name)
-        if path.resolve().is_relative_to(folder.resolve()) or path.stat().st_size > 1_000_000:
+        if not path.is_file() or path.resolve().is_relative_to(folder.resolve()) or path.stat().st_size > 1_000_000:
             continue
         for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
             if LEFTOVERS.search(line):
@@ -194,13 +202,12 @@ class Page:
     def add(self, text):
         self.parts.append(text)
 
-    def picture(self, path, label, note=""):
+    def picture(self, path, label):
         self.count += 1
         label = label[:1].upper() + label[1:]
         data = base64.b64encode(Path(path).read_bytes()).decode()
         e = html.escape
-        warn = f' <em>{e(note)}</em>' if note else ""
-        return (f'<figure><figcaption><b>{self.count}</b> {e(label)}{warn}</figcaption>'
+        return (f'<figure><figcaption><b>{self.count}</b> {e(label)}</figcaption>'
                 f'<a href="#p{self.count}" id="p{self.count}"><img alt="{e(label)}" src="data:image/png;base64,{data}"></a>'
                 f'<textarea rows="1" data-n="{self.count}" data-label="{e(label)}" placeholder="Comment on {self.count}"></textarea></figure>')
 
@@ -223,7 +230,7 @@ def table(head, rows):
 def build(args):
     folder = Path(args.dir)
     check = json.loads((folder / "check.json").read_text(encoding="utf-8-sig"))
-    gaps, notes = inspect(check, folder)
+    gaps = inspect(check, folder)
     if gaps:
         print(f"{len(gaps)} gaps, no sheet written:")
         print("\n".join(f"- {gap}" for gap in gaps))
@@ -242,10 +249,10 @@ def build(args):
     if pairs:
         page.add("<h2>Chosen and Built</h2>" + "".join(
             "<div class=row>" + page.picture(check["chosen"][r["state"]], f'chosen, {r["state"]}')
-            + page.picture(folder / name, f'built, {r["state"]}', notes.get(name, "")) + "</div>" for r, name in pairs))
+            + page.picture(folder / name, f'built, {r["state"]}') + "</div>" for r, name in pairs))
         shots = [r for r in shots if r not in pairs]
     page.add("<h2>States</h2><div class=grid>" + "".join(
-        page.picture(folder / name, f'{r["state"]}: {r["means"]}', notes.get(name, "")) for r, name in shots) + "</div>")
+        page.picture(folder / name, f'{r["state"]}: {r["means"]}') for r, name in shots) + "</div>")
     skipped = [(r["state"], r["skip"]) for r in check["states"] if not pictures(r)]
     if skipped:
         page.add("<h3>Not Tried</h3>" + table(("State", "Why"), skipped))
@@ -257,8 +264,6 @@ def build(args):
         page.add(f"<details><summary>{len(findings)} findings of the second agent</summary>"
                  + table(("Finding", "Outcome"), [(r["finding"], r["outcome"]) for r in findings]) + "</details>")
     page.write(folder / "sheet.html")
-    for picture, note in notes.items():
-        print(f"note: {picture} is {note}")
 
 
 def compare(args):
@@ -289,7 +294,7 @@ body{font:15px/1.5 system-ui,sans-serif;margin:0 auto;padding:24px 24px 96px;max
 h2{margin:32px 0 8px}.row{display:flex;gap:16px;overflow-x:auto;margin-bottom:16px}.row figure{flex:1 1 0;min-width:380px}
 .grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr))}
 figure{margin:0;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--soft)}
-figcaption{margin-bottom:8px}figcaption b{color:var(--accent);font-size:18px;margin-right:4px}em{color:light-dark(#a13d00,#ffb380)}
+figcaption{margin-bottom:8px}figcaption b{color:var(--accent);font-size:18px;margin-right:4px}
 img{max-width:100%;display:block;border-radius:4px}figure:has(a:target){grid-column:1/-1;flex-basis:100%}
 textarea{box-sizing:border-box;width:100%;margin-top:8px;padding:8px;font:inherit;border:1px solid var(--line);border-radius:6px;field-sizing:content}
 table{border-collapse:collapse;margin:8px 0}td,th{border:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}
@@ -302,8 +307,8 @@ button{font:inherit;padding:8px 16px;border:0;border-radius:6px;background:var(-
 <div id="bar"><button>Copy all comments</button><span>Click a picture to enlarge it. Write under it, then copy everything into the chat.</span></div>
 <script>
 const boxes=[...document.querySelectorAll('textarea')],key='sheet '+document.body.dataset.key+' ',say=document.querySelector('#bar span');
-for(const b of boxes){try{b.value=localStorage.getItem(key+b.dataset.label)||''}catch{}
-b.oninput=()=>{try{localStorage.setItem(key+b.dataset.label,b.value)}catch{}}}
+for(const b of boxes){try{b.value=localStorage.getItem(key+b.dataset.n+b.dataset.label)||''}catch{}
+b.oninput=()=>{try{localStorage.setItem(key+b.dataset.n+b.dataset.label,b.value)}catch{}}}
 document.querySelector('#bar button').onclick=async()=>{
 const all=boxes.filter(b=>b.value.trim()).map(b=>(b.dataset.n?b.dataset.n+' ('+b.dataset.label+'): ':'')+b.value.trim()).join('\\n');
 if(!all){say.textContent='No comments yet.';return}

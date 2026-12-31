@@ -27,7 +27,7 @@ for this, else `~/.claude/ui-taste.md`, else there is none.
 In a report folder that git ignores:
 
 ```
-python <skill>/scripts/sheet.py init <folder> --feature "<Feature>" --base <commit before the feature> --built <the built program or bundle> [--look docs/looks/<feature>/look.md] [--taste <taste file>]
+python <skill>/scripts/sheet.py init <folder> --feature "<Feature>" --base <commit before the feature> --built <the built program or bundle; for .NET the .dll> [--look docs/looks/<feature>/look.md] [--taste <taste file>]
 ```
 
 It writes `check.json` with a row for each state, each place where a feature has to appear, each
@@ -67,9 +67,11 @@ well, with this brief and nothing about how the work went:
 1. Fix every finding and every "no", and look for the same fault in the rest of the feature.
 2. Rebuild, run the capture script again, and let the same agent look once more. It only decides
    whether each finding and each "no" is fixed and whether a fix broke something, and sets the
-   outcomes and verdicts. There is no third look: what is still open you fix ("fixed, not seen
-   again") or leave ("left out: <what the user will still see, and why, in one short line>").
-3. `python <skill>/scripts/sheet.py build <folder>` lists the gaps, or writes `sheet.html`.
+   outcomes and verdicts. There is no third look. What is still open you fix or leave: a finding
+   ends as "fixed, not seen again" or "left out: <what the user will still see, and why, in one
+   short line>", a rule with the verdict "yes" or "left out" and the reason in `proof`.
+3. After the last fix, run the capture script once more: a picture older than the build is a gap.
+4. `python <skill>/scripts/sheet.py build <folder>` lists the gaps, or writes `sheet.html`.
 
 The check is over when `sheet.py build` ends with exit code 0. Give the user the link to the
 sheet and the list of what was left out, and ask for all comments in one go. The sheet has a box

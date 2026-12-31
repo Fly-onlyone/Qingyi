@@ -1,7 +1,8 @@
 # Runs a capture script on a Windows desktop of its own. What it starts never shows on the
 # user's screen and takes neither the focus nor the mouse, popups included.
 #   pwsh hidden-desktop.ps1 -Script shots.ps1 [-TimeoutSec 900]
-# Prints the script's output and exits with its exit code; 124 after the timeout.
+# Prints the script's output. Exits with the script's exit code, 1 when it throws, 124 after the
+# timeout.
 #
 # Only windows that the processor draws have content there: WinForms, Win32, and WPF once the app
 # sets RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly (behind a development option).
@@ -39,7 +40,7 @@ $log = New-TemporaryFile
 $desktop = [HiddenDesktop]::Create($name)
 try {
     # A window-less process has no console to print to: its output goes through a file.
-    $inner = "`$ErrorActionPreference='Stop'; `$code=0; try { & '$($path -replace "'", "''")' *>&1 | Out-File '$log' -Append } catch { `$_ | Out-File '$log' -Append; `$code=1 }; exit `$code"
+    $inner = "`$ErrorActionPreference='Stop'; `$global:LASTEXITCODE=0; `$code=0; try { & '$($path -replace "'", "''")' *>&1 | Out-File '$log' -Append; `$code=`$LASTEXITCODE } catch { `$_ | Out-File '$log' -Append; `$code=1 }; exit `$code"
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($inner))
     $id = [HiddenDesktop]::Start($name, "`"$([Environment]::ProcessPath)`" -NoProfile -EncodedCommand $encoded", $PWD.Path)
     $process = Get-Process -Id $id

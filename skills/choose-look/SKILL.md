@@ -38,10 +38,12 @@ for this, else `~/.claude/ui-taste.md`, else there is none. Read it first when t
    the pictures. Each line says "follow", or "keep" with a reason.
 3. `python <skill>/../finish-check/scripts/sheet.py compare <folder>` writes `sheet.html`. Give
    the user the sheet and the lines that say "keep", in one question. The rest is followed exactly.
-4. Go to step 5; the model's pictures are the chosen ones. Make versions (step 3) only for a part
-   that the model does not have.
+4. Go to step 5; the model's pictures are the chosen ones, as `chosen-<area>.png`. Make versions
+   (step 3) only for a part that the model does not have.
 
 ## 3. Two or three versions
+
+The pictures go into a folder that git ignores, or that is outside of the repository.
 
 1. **Name the versions before any code,** one sentence each that says where the feature sits, what
    the eye meets first and what is hidden until asked for. Two sentences that differ only in
@@ -78,11 +80,12 @@ can be mixed ("the search box of A in the layout of C").
 1. **Write `look.md`** into the picture folder while the version's code is still there: read sizes,
    colors and durations out of it. The list is complete when each thing that the pictures show has a
    line, and each line can be proved wrong by a picture.
-2. **Leave the versions behind:** commit, `git switch -`, `git branch -D look/<feature>`. Then
+2. **Leave the versions behind,** when step 3 made some: commit, `git switch -`, `git branch -D look/<feature>`. Then
    `git grep LOOK-VERSION` finds nothing.
 3. **Commit the choice on the feature's branch,** before the building starts: `look.md`,
-   `chosen.png`, `chosen-narrow.png` and `chosen-theme.png` in `docs/looks/<feature>/`. In a
-   repository that someone else maintains, keep them in a folder outside of it.
+   `chosen.png`, `chosen-narrow.png` and `chosen-theme.png`, or the `chosen-<area>.png` of a model
+   app, in `docs/looks/<feature>/`. In a repository that someone else maintains, keep them in a
+   folder outside of it.
 
 ```markdown
 # <Feature>: the chosen look
