@@ -1,6 +1,6 @@
 # Which Coding Skill for Which Case
 
-Take the first row that fits the step you are at, and run that one skill. When it ends, look again for the next step: a new pane goes through `choose-look`, then `implement`. No step runs two processes. This table replaces the skills of `superpowers` for the same cases (brainstorming, writing-plans, systematic-debugging, test-driven-development, requesting-code-review), as their own text allows. `superpowers:using-git-worktrees` stays in use.
+Take the first row that fits the step you are at, and run that one skill. When it ends, look again for the next step: a new pane goes through `choose-look`, `implement` and `qingyi:finish-check`. No step runs two processes. This table replaces the skills of `superpowers` for the same cases (brainstorming, writing-plans, systematic-debugging, test-driven-development, requesting-code-review), as their own text allows. `superpowers:using-git-worktrees` stays in use.
 
 Call a skill as `mattpocock-skills:<name>`. **(read)** marks one that the Skill tool refuses; the user allows it all the same: read `SKILL.md` in the folder `<name>` of the newest version below `~/.claude/plugins/cache/claude-plugins-official/mattpocock-skills/*/skills/*/`, and follow it.
 
