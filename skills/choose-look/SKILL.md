@@ -70,7 +70,8 @@ can be mixed ("the search box of A in the layout of C").
 - **A mix** is built as one more version and captured. Show that picture, and go on without a
   second question.
 - **A comment that would hold in another app too** ("I can hardly see the small dots") becomes a line
-  of the taste file now; follow that file's own note on how a rule gets in.
+  of the taste file now; follow that file's own note on how a rule gets in and how the change is
+  kept, and quote the line to the user, with its commit when there is one.
 - **The user is away** and the work goes on without them: take the recommended version, write
   "chosen by the agent" into `look.md`, and put the other versions on the finish check's list of
   what was left out.

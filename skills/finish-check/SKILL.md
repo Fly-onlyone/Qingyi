@@ -87,6 +87,6 @@ under each picture and a button that copies all comments.
    one folder, then `sheet.py compare <folder>`.
 4. **Write each comment down where the next agent reads it.** Would it hold for another feature or
    another app? Then it is one line in the taste file, worded so that a picture can prove it wrong;
-   follow the file's own note on how a rule gets in. Else it is one line under "Settled" in
-   `look.md`. Quote the new taste lines to the user. Without a taste file, offer to start
-   `~/.claude/ui-taste.md` with them.
+   follow the file's own note on how a rule gets in and how the change is kept, and quote the line to
+   the user, with its commit when there is one. Else it is one line under "Settled" in `look.md`.
+   Without a taste file, offer to start `~/.claude/ui-taste.md` with the general ones.
