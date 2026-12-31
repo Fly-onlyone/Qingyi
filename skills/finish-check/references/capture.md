@@ -38,8 +38,10 @@ each picture.
 
 - **WPF comes out blank there** until the app sets
   `RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly`, behind a development option.
-- **WPF menus close at once** on a desktop that is not in front. Open them from a test hook, about a
-  second after the start, because `Start-App` moves the window to the corner of the hidden desktop.
+- **WPF menus close at once** on a desktop that is not in front. Open them from a test hook that sets
+  `IsOpen` on the popup in the menu's template, about a second after the start, because `Start-App`
+  moves the window to the corner of the hidden desktop.
+- **A second window can come out blank** until `Set-AppSize` has made it draw.
 - **Rounded popups get black corners** in the picture. That is the capture and no fault of the app.
 - **A window off every monitor still opens its popups on one,** when the popup is a window of its
   own (WPF, WinForms, Win32). Use the hidden desktop for those. GPUI draws popups inside its window.
@@ -59,4 +61,5 @@ debug build or an undocumented option, and are worth keeping: the next feature n
   `deviceScaleFactor: 2`.
 - **crowded:** open every pane first, then set the smallest size at which they are all still open.
 - **failure:** a missing file, a wrong address, a read-only folder.
+- **keyboard:** `Send-AppKey $app Tab` moves the focus and shows its ring; `Escape` closes a popup.
 - **motion:** three pictures while it opens, about 60 ms apart; the first and the last must differ.

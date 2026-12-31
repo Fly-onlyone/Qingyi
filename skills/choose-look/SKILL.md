@@ -53,8 +53,8 @@ for this, else `~/.claude/ui-taste.md`, else there is none. Read it first when t
    an environment variable, `?look=A`. Behaviour is faked, tests are left out, and each touched
    place carries the comment `LOOK-VERSION`.
 4. **Take the same pictures of each version:** `<version>-normal.png`, `<version>-narrow.png`, and
-   `<version>-theme.png` in the opposite theme with the feature's popup or menu open. How, for each stack, without taking the
-   user's focus: `../finish-check/references/capture.md`.
+   `<version>-theme.png` in the opposite theme with the feature's popup or menu open. How, for each
+   stack, without taking the user's focus: `../finish-check/references/capture.md`.
 5. **Open every picture.** Fix what is broken or breaks the taste file, so that the user compares
    ideas and not faults. Write each version's sentence, with what it costs, into `<version>.txt`.
 
@@ -75,9 +75,14 @@ can be mixed ("the search box of A in the layout of C").
 
 ## 5. Write down what was settled
 
-In the project, `docs/looks/<feature>/` holds `look.md` and the pictures of the chosen version:
-`chosen.png`, `chosen-narrow.png`, `chosen-theme.png`. Commit them on the feature's branch before
-the building starts. In a repository that someone else maintains, use a folder outside of it.
+1. **Write `look.md`** into the picture folder while the version's code is still there: read sizes,
+   colors and durations out of it. The list is complete when each thing that the pictures show has a
+   line, and each line can be proved wrong by a picture.
+2. **Leave the versions behind:** commit, `git switch -`, `git branch -D look/<feature>`. Then
+   `git grep LOOK-VERSION` finds nothing.
+3. **Commit the choice on the feature's branch,** before the building starts: `look.md`,
+   `chosen.png`, `chosen-narrow.png` and `chosen-theme.png` in `docs/looks/<feature>/`. In a
+   repository that someone else maintains, keep them in a folder outside of it.
 
 ```markdown
 # <Feature>: the chosen look
@@ -94,12 +99,6 @@ Chosen by <the user | the agent> on <date>: version B with the search box of A. 
 
 - <version or part>: <why, in the user's words>
 ```
-
-Read sizes, colors and durations out of the version's code. The list is complete when each thing
-that the pictures show has a line, and each line can be proved wrong by a picture.
-
-Then leave the versions behind: `git switch -`, `git branch -D look/<feature>`, and
-`git grep LOOK-VERSION` finds nothing.
 
 ## 6. Hand it to the builder
 

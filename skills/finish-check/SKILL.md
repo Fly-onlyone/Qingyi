@@ -66,8 +66,9 @@ well, with this brief and nothing about how the work went:
 
 1. Fix every finding and every "no", and look for the same fault in the rest of the feature.
 2. Rebuild, run the capture script again, and let the same agent look once more. It only decides
-   whether each finding is fixed and whether a fix broke something, and sets the outcomes. There
-   is no third look: what is still open you fix ("fixed, not seen again") or leave ("left out: <why>").
+   whether each finding and each "no" is fixed and whether a fix broke something, and sets the
+   outcomes and verdicts. There is no third look: what is still open you fix ("fixed, not seen
+   again") or leave ("left out: <what the user will still see, and why, in one short line>").
 3. `python <skill>/scripts/sheet.py build <folder>` lists the gaps, or writes `sheet.html`.
 
 The check is over when `sheet.py build` ends with exit code 0. Give the user the link to the

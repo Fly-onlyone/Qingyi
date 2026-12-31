@@ -15,7 +15,7 @@
 
 A row is closed by its picture ("open.png", or several: "open.png, tooltip.png") or by a reason in
 "skip"; a rule by a verdict ("yes", "n/a" or "left out") with its proof; a finding by its outcome
-("fixed", "fixed, not seen again" or "left out: why"). PATH of --built is the file that a build
+("fixed", "fixed, not seen again" or "left out: what the user will still see, and why"). PATH of --built is the file that a build
 replaces: for .NET the .dll, not the .exe.
 
 Run it in the folder of the project. Both pages are one file without network access. Each picture
@@ -133,8 +133,8 @@ def inspect(check, folder):
             sizes.setdefault(name, size)
             digest = hashlib.sha256(path.read_bytes()).hexdigest()
             if digest in seen:
-                gaps.append(f"state {name}: {picture} is the same picture as {seen[digest]}, so the state was not reached")
-            seen.setdefault(digest, picture)
+                gaps.append(f"state {name}: {picture} shows the same as the picture of {seen[digest]}: the state was not reached")
+            seen.setdefault(digest, name)
             if size[2] < 0.006:
                 gaps.append(f"state {name}: {picture} looks blank")
             if built and path.stat().st_mtime < built.stat().st_mtime:
@@ -232,7 +232,7 @@ def build(args):
     findings = check["findings"]
     out = list(check["left_out"])
     out += [f'{r["rule"]} ({r["proof"]})' for p in ("settled", "taste") for r in check[p] if r["verdict"] == "left out"]
-    out += [f'{r["finding"]} ({r["outcome"][10:].strip()})' for r in findings if r["outcome"].startswith("left out")]
+    out += [r["outcome"][9:].strip() for r in findings if r["outcome"].startswith("left out:")]
     items = lambda rows: "<ul>" + "".join(f"<li>{plain(o)}</li>" for o in rows) + "</ul>"
     page.add("<h2>Left Out</h2>" + (items(out[:TOP]) if out else "<p>Nothing.</p>"))
     if out[TOP:]:
