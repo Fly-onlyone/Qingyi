@@ -16,6 +16,10 @@
   Without -Ref it reads the working tree, so docs that are not committed yet count. With
   -Ref it reads that commit or tag, which shows what a published release looked like.
 
+  Lists 1 and 2 need a version. A site that has none is checked without -Version. The version
+  before it is the newest older tag; -Previous names it where the tags do not: a project
+  without tags, or a fork that carries the tags of the project it came from.
+
   A list is not a verdict. A line may name an old version for a reason; a picture may show a
   page the later commits did not touch. Each entry is changed, or the run says why it stays.
 
@@ -31,13 +35,23 @@
       -PictureBuild 3f2a91c
 
 .EXAMPLE
+  pwsh -NoProfile -File docs-check.ps1 -Pictures static/images -App src
+
+.EXAMPLE
+  pwsh -NoProfile -File docs-check.ps1 -Version 7.1.0 -Previous 7.0.0
+
+.EXAMPLE
   pwsh -NoProfile -File docs-check.ps1 -Version 1.4.0 -Ref v1.4.0 -Pictures docs/guide/assets `
       -App crates/app -Generated docs/api -Code crates -History CHANGELOG.md,docs/releases
 #>
 [CmdletBinding()]
 param(
-    # The version being released, with or without a leading "v".
-    [Parameter(Mandatory)][string]$Version,
+    # The version being released, with or without a leading "v". Without it, lists 1 and 2
+    # are left out.
+    [string]$Version,
+    # The version released before it, when the tags do not tell. Older versions are then not
+    # taken from the tags at all.
+    [string]$Previous,
     # The repository. Any folder inside it works.
     [string]$Repo = '.',
     # A commit or tag to read. Without it: the working tree, and HEAD for the history.
@@ -111,13 +125,20 @@ try {
     $counts = [ordered]@{}
 
     # ---- 1 and 2: text that names an old version -------------------------------------------
-    $older = @(Invoke-Git @('tag', '--list') |
-            ForEach-Object { if ($_ -match '^v?(\d+(\.\d+){1,3})$') { $Matches[1] } } |
-            Where-Object { $_ -ne $new } | Sort-Object { [version]$_ } -Unique)
-    $previous = $older | Where-Object { [version]$_ -lt [version]$new } | Select-Object -Last 1
+    # @( ) around the whole: an "if" hands a list of one back as a string.
+    $older = @(if ($new -and $Previous) { $Previous.TrimStart('v') }
+        elseif ($new) {
+            Invoke-Git @('tag', '--list') |
+                ForEach-Object { if ($_ -match '^v?(\d+(\.\d+){1,3})$') { $Matches[1] } } |
+                Where-Object { $_ -ne $new } | Sort-Object { [version]$_ } -Unique
+        })
+    $last = if ($new -and $Previous) { $older[0] }
+    elseif ($new) { $older | Where-Object { [version]$_ -lt [version]$new } | Select-Object -Last 1 }
 
-    if (-not $previous) {
-        $report.Add("## Version text`n`nNo tag names a version older than $new, so nothing to compare.`n")
+    $versionGap = if (-not $new) { 'no -Version given' }
+    elseif (-not $last) { "no tag names a version older than $new; give -Previous" }
+    if ($versionGap) {
+        $report.Add("## Version text`n`nNot checked: $versionGap.`n")
     }
     else {
         function Get-Around([string]$Text, [string]$V, [int]$Span) {
@@ -142,7 +163,7 @@ try {
             $named = @($older | Where-Object { Test-Named $p[2] $_ })
             $hit = [pscustomobject]@{
                 Line = [int]$p[1]; Text = $p[2]; Older = $named
-                Previous = $named -contains $previous; New = (Test-Named $p[2] $new)
+                Previous = $named -contains $last; New = (Test-Named $p[2] $new)
             }
             if (-not $hit.Older -and -not $hit.New) { continue }
             if (-not $byFile.Contains($p[0])) { $byFile[$p[0]] = [System.Collections.Generic.List[object]]::new() }
@@ -158,7 +179,7 @@ try {
             if ($whole) { $staleFiles++ }
             foreach ($h in $hits) {
                 if ($whole -and $h.Previous) {
-                    $stale.Add("- ``${file}:$($h.Line)`` $(@(Get-Around $h.Text $previous 80)[0])")
+                    $stale.Add("- ``${file}:$($h.Line)`` $(@(Get-Around $h.Text $last 80)[0])")
                     continue
                 }
                 # The word must stand near the version: a long line holds both by chance.
@@ -168,10 +189,10 @@ try {
                 }
             }
         }
-        $counts["files that name $previous and not $new"] = $staleFiles
+        $counts["files that name $last and not $new"] = $staleFiles
         $counts['lines that name an older version as the present one'] = $present.Count
 
-        $report.Add("## Files that name $previous and nowhere $new`n")
+        $report.Add("## Files that name $last and nowhere $new`n")
         if ($stale.Count) { $report.AddRange($stale) } else { $report.Add('None.') }
         $report.Add("`n## Lines that name an older version beside a word of the present, or in a command`n")
         if ($present.Count) { $report.AddRange($present) } else { $report.Add('None.') }
@@ -231,9 +252,9 @@ try {
             $rows = foreach ($pic in $pics) {
                 if ($unused -contains $pic) { continue }
                 if ($dirty.ContainsKey($pic)) { continue }
-                $last = Get-GitLine @('log', '-1', '--format=%H %cs', $tip, '--', $pic)
-                if (-not $last) { continue }
-                $hash, $date = $last.Split(' ')
+                $commit = Get-GitLine @('log', '-1', '--format=%H %cs', $tip, '--', $pic)
+                if (-not $commit) { continue }
+                $hash, $date = $commit.Split(' ')
                 if (-not $fromOf.ContainsKey($hash)) {
                     $fromOf[$hash] = $hash
                     if ($build) {
@@ -283,13 +304,13 @@ try {
     if ($Generated) {
         if (-not $Code) { throw '-Generated needs -Code or -App: the code the docs are written from.' }
         $report.Add("## Generated docs ($($Generated -join ', '))`n")
-        $last = Get-GitLine (@('log', '-1', '--format=%H %cs', $tip, '--') + $Generated)
-        if (-not $last) {
+        $commit = Get-GitLine (@('log', '-1', '--format=%H %cs', $tip, '--') + $Generated)
+        if (-not $commit) {
             $counts['generated docs: commits behind the code'] = 'never committed'
             $report.Add('No commit holds them.')
         }
         else {
-            $hash, $date = $last.Split(' ')
+            $hash, $date = $commit.Split(' ')
             $behind = [int](Get-GitLine (@('rev-list', '--count', "$hash..$tip", '--') + $Code))
             $counts['generated docs: commits behind the code'] = $behind
             if ($behind) {
@@ -306,9 +327,10 @@ try {
     }
 
     $head = [System.Collections.Generic.List[string]]::new()
-    $head.Add("# Docs check for $new at $tip$(if (-not $Ref) { ' and the working tree' })`n")
+    $head.Add("# Docs check$(if ($new) { " for $new" }) at $tip$(if (-not $Ref) { ' and the working tree' })`n")
     foreach ($k in $counts.Keys) { $head.Add("- ${k}: $($counts[$k])") }
     # A list that was left out is named, so that nobody reads its absence as "nothing found".
+    if ($versionGap) { $head.Add("- text that names an old version: NOT CHECKED, $versionGap") }
     if (-not $Pictures) { $head.Add('- pictures: NOT CHECKED, no -Pictures given') }
     elseif (-not $App) { $head.Add('- age of the pictures: NOT CHECKED, no -App given') }
     if (-not $Generated) { $head.Add('- generated docs: NOT CHECKED, no -Generated given') }

@@ -5,6 +5,11 @@ description: This skill should be used when the user asks to "review the ship-re
 
 # Release Review
 
+`ship-release` keeps what holds for every project in its `SKILL.md` and what one kind needs in
+`references/kinds/<kind>.md`. A release of another kind than a Windows app is judged by its own
+file: which of its headings the run followed, and what got out all the same. An edit goes into the
+file whose subject it is.
+
 The skills `ship-release` and `clean-vm-test` are judged by what the releases they ran let
 through: a bug the user met afterwards, a doc that still described the old version. This
 skill gathers that evidence, says why each one got out, checks whether the rules the last
@@ -28,9 +33,10 @@ This skill's base directory (shown when the skill loads) is called `<skill>` bel
    It reads every project's transcripts (about 90 seconds); `--project "D--CodeWiki*"` narrows
    it. It lists a session only when the skill was called there. A session that only mentions
    the skill is not a run.
-3. For each project with a release: its repository (the project folder's name is its path
+3. For each project with a release: what it ships (`skills\ship-release\references\kinds.md`), its repository (the project folder's name is its path
    with `--` for `:\` and `-` for `\`; ask when it cannot be told), and its tags since the
-   last review (`git -C <repo> tag --sort=creatordate --format="%(refname:short) %(creatordate:short)"`).
+   last review (`git -C <repo> tag --sort=creatordate --format="%(refname:short) %(creatordate:short)"`); without tags, its
+   deployments, or the commits that changed the version.
 4. Tell the user the scope in two lines: how many sessions, which releases, how many agents.
    Then go on. Ask only when a repository cannot be found.
 

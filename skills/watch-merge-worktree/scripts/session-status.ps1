@@ -54,6 +54,22 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+function Get-LastLine([string]$Path, [int]$Count) {
+    # Get-Content -Tail reads backwards and takes minutes on a transcript whose lines are long.
+    # Reading forward takes well under a second. The session may be writing: share the file.
+    $stream = [System.IO.FileStream]::new($Path, 'Open', 'Read', 'ReadWrite, Delete')
+    $reader = [System.IO.StreamReader]::new($stream)
+    try {
+        $lines = [System.Collections.Generic.Queue[string]]::new()
+        while ($null -ne ($line = $reader.ReadLine())) {
+            $lines.Enqueue($line)
+            if ($lines.Count -gt $Count) { $null = $lines.Dequeue() }
+        }
+        $lines.ToArray()
+    }
+    finally { $reader.Dispose() }
+}
+
 function Get-Norm([string]$Path) {
     ($Path -replace '\\', '/').TrimEnd('/').ToLowerInvariant()
 }
@@ -168,7 +184,7 @@ foreach ($file in $files) {
     foreach ($count in 400, 4000) {
         $cwd = $null; $branch = $null; $title = $null
         $texts = [System.Collections.Generic.List[string]]::new()
-        $tail = @(Get-Content $file.FullName -Tail $count)
+        $tail = @(Get-LastLine $file.FullName $count)
         foreach ($raw in $tail) {
             try { $entry = $raw | ConvertFrom-Json } catch { continue }
             if ($entry.cwd) { $cwd = $entry.cwd }

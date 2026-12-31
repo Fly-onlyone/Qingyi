@@ -139,6 +139,11 @@ In this repository: `CLAUDE.md` still says "Last Synced Commit: `5ebe3f5` (2025-
 
 ## Rules added, and how each shows in a run
 
+Since the split by kind (2026-12-31) the rules of `ship-release` stand in these files of its
+folder: "The passes" in `references/kinds/windows-app.md`; "Bugs that got out" and "Nothing found is
+shipped open" in `SKILL.md`, step 7; the docs rules in `references/docs.md`; memory and stopped work
+in `references/stopped-work.md`. "7" and "8" below name the step.
+
 | Rule (where) | It was followed when |
 |---|---|
 | Pass plan: pre-pass, one full pass, selected rest (`ship-release` 7) | the report folders of a release hold one full pass, and a short selected run before it |
