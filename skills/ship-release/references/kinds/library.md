@@ -12,14 +12,19 @@ are those of `ship-release`.
 - **Who uses it, and how?** Search the manifests of the user's other projects for the name; note
   version requirement, git tag or git revision. A second checkout of the library is not a user.
 - **Who publishes?** A workflow, or a command by hand. By hand: the login is tried now
-  (`npm whoami`); for a registry without such a command, ask in step 3.
+  (`npm whoami`); for a registry without such a command, check the owner (`cargo owner --list <name>`)
+  and ask in step 3 whether the token still works.
+- **Does a user pin a commit of a branch?** Then the branch is merged with a merge commit, not
+  squashed, or their pinned commit can disappear.
 
 ## Decisions
 
 - **The version follows the public API, not the commit types.** Compare with the last published
   version: `cargo semver-checks` where it is installed, else read the diff of the public items
   against https://doc.rust-lang.org/cargo/reference/semver.html. In `0.y.z`, a breaking change
-  raises `y`. A dependency whose types the public API shows counts as part of that API.
+  raises `y`, and an addition or a fix raises `z`. Public code that moves behind a
+  feature, even one that is on by default, is breaking
+  (https://doc.rust-lang.org/cargo/reference/features.html#semver-compatibility). A dependency whose types the public API shows counts as part of that API.
 - **Publishing** is settled here by name and version. Another version, or one more package, asks again.
 
 ## The package
@@ -35,7 +40,8 @@ the licence and every asset the code loads are in it; reports, keys and local se
 3. The examples and the documentation build. The readme's example runs in an empty project that
    depends on the packaged files, not on the checkout.
 4. **Projects that use it still compile and pass their tests.** Clone each into a scratch folder and
-   point it at the new code: `[patch.crates-io] <name> = { path = "..." }`, `npm install <file.tgz>`,
+   point it at the new code (a very large one: compile the part that uses the library, and leave the
+   rest to its CI): `[patch.crates-io] <name> = { path = "..." }`, `npm install <file.tgz>`,
    `pip install <wheel>`. Cargo uses a patch only when its version fits the requirement; see the
    local path in the build output before you believe the result. When it does not fit, change the
    requirement in the clone and say so. A project that takes the library from git is patched under
@@ -51,7 +57,8 @@ version number is often the same on both sides: the commit says which is which.
 ## Update from the previous version
 
 Item 4 is the update. When a user's project needs an edit to compile, the change is breaking: the
-version says so, and the changelog shows the edit, old line and new line. Where it is possible, the
+version says so, and the changelog, or the release notes or README where there is none, shows
+the edit, old line and new line. Where it is possible, the
 old name stays for one version, marked deprecated, and names its replacement.
 
 ## Publish and check
@@ -60,10 +67,13 @@ old name stays for one version, marked deprecated, and names its replacement.
 2. Several packages: the ones without dependencies on the others first.
 3. By hand: publish, then tag the same commit, so that a refused publish leaves no tag.
    By workflow: push the tag and watch the run.
-4. A prerelease on npm needs `--tag next`, or a similar tag; without one, a version becomes `latest`.
+4. npm: a version becomes `latest` unless `--tag` names another
+   (https://docs.npmjs.com/adding-dist-tags-to-packages). A prerelease goes out with `--tag next` or a
+   similar one.
 5. Take it as a stranger would: an empty project, the exact version from the registry, the readme's
    example. Then the registry's page, and the documentation page. docs.rs builds after the publish;
-   a failed build can be started again on crates.io without a new version.
+   a failed build can be started again on crates.io without a new version
+   (https://docs.rs/about/builds).
 
 ## Go back
 
@@ -79,7 +89,8 @@ Yanking, deprecating and deleting are the user's decision.
 
 ## Cannot be undone
 
-- A version number is used up in all three registries, also after a deletion.
+- A version number is used up, also after a deletion: crates.io and npm (pages above), and PyPI for
+  every file name (https://docs.pypi.org/publishing/troubleshooting/).
 - Published code stays readable. A key that went out is replaced at once; a yank does not hide it.
 
 ## What went wrong before

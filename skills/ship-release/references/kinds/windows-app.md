@@ -19,7 +19,8 @@ State, in step 2:
   gateway keeps none in the usual file).
 
 The host runs one guest at a time. Agree with the other sessions who has the VM, and say "VM free"
-when done.
+when done. A guest that runs belongs to somebody, also to a session of another project (`ListAgents`,
+and the processes that drive it): wait for it, never restore or stop it.
 
 ## Decisions
 
@@ -31,8 +32,7 @@ when done.
 
 ## The package
 
-- Get the previous published package first (step 6). A package built before the bump has the old
-  version's name and replaces the published one.
+- The file names in the README's install lines are the names that the build makes.
 - Build with the project's packaging command, never by copying programs out of the build folder.
 
 ## Proof
@@ -40,7 +40,9 @@ when done.
 - **With a guest test**: follow `qingyi:clean-vm-test` and the project's guest notes. Add a case to
   the project's test script for each new feature, before the run.
 - **Without one**: install or unpack the package into a fresh folder on this machine and run what
-  its docs promise, as written. Write `report.md` in the report folder, summary first.
+  its docs promise, as written. An installer that chooses its folder itself, or an app whose real data
+  is on this machine, does not run here: it goes into a guest, with the rig of `qingyi:clean-vm-test`
+  copied into the project, or by hand when no guest can be had and the user agrees. Write `report.md` in the report folder, summary first.
 - The guest run is a long step: `../stopped-work.md`.
 - The screenshots are read as `SKILL.md` says, by the method of `qingyi:clean-vm-test`, "Read to
   find defects", and its report is the one that skill requires (an Artifact `report.html` with a
@@ -118,7 +120,8 @@ its case list on the local package first, in the main run: a case that needs an 
 have its install cases in the list, or it fails on the published files for a reason of the list
 alone.
 
-Without one: download the published package, compare its checksum, install it once.
+Without one: download the published package, compare its checksum, and install it once where "Proof"
+allows it.
 
 ## Go back
 

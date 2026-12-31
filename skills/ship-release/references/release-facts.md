@@ -11,17 +11,17 @@ confirm what was found with the user before the first change.
 |---|---|
 | Outputs: what the repository ships, each with its kind and its way out | `kinds.md` |
 | Checks that must pass before work counts as done | the instructions; the CI workflow's steps (`.github/workflows/*.yml`); `package.json` scripts; a `Makefile` or `justfile` |
-| Main branch | `git symbolic-ref --short refs/remotes/origin/HEAD` |
+| Main branch, and how work lands on it: by a local merge or by pull requests (their checks may run nowhere else), merged or squashed | `git symbolic-ref --short refs/remotes/origin/HEAD`; the merges in `git log`; the `on:` of the CI workflow |
 | Every file that holds the version | `git grep -n -F '<current version>'`: `Cargo.toml` (also `version = "<x>", path` requirements between crates), `package.json`, `pyproject.toml`, `*.csproj`, plugin manifests (`plugin.json`), installer scripts, badges in `README.md` |
 | A test that checks the versions agree | `git grep -n -i version -- '*test*'` |
 | How the lockfile follows the bump | `cargo check --workspace` without `--locked` rewrites `Cargo.lock`; `npm install --package-lock-only`; `uv lock` |
 | Package command, output folder, file name | the instructions; `scripts/package*`; the release workflow's build step |
-| Where the published version comes from | `gh release list`; `gh release view <tag> --json assets`; the registry's page; the live address |
-| Tag format | `git ls-remote --tags origin` (a fork also holds the tags of the project it came from); the `on: push: tags:` filter of the release workflow |
+| Where the published version comes from | `gh release list`; `gh release view <tag> --json assets`; the registry's page and its download; the live address |
+| Tag format, annotated or not | `git ls-remote --tags origin` (an annotated tag has a second line with `^{}`; a fork also holds the tags of the project it came from); the `on: push: tags:` filter of the release workflow |
 | Workflows to wait for after a push, and whether that push publishes | workflows with `on: push`; their deploy and publish steps |
 | Workflows a tag starts, and what they publish | workflows with `on: push: tags:`; their upload steps |
 | Rules for pushing a tag | the instructions; often "only when asked" |
-| Where bugs of a shipped version show up | the error tracker's project and how to filter it by version; the issue list; the work-state list |
+| Where bugs of a shipped version show up | the error tracker's project and how to filter it by version; the issue list; the work-state list; the repositories and notes of those who use it |
 | Docs of a release: each surface, when it changes, how it is checked | the table "The surfaces" in `docs.md` |
 | Clean-up after a release | the instructions; `scripts/clean*` |
 | Traps of this project or machine | the instructions; the memory notes |

@@ -37,15 +37,17 @@ CI uses (with two lockfiles, the one the workflow installs from). A development 
    only by a click: a deep link, a reload on a sub-page, an address that does not exist.
 3. No failed request and no error in the browser's console on any page. Every internal link, anchor,
    picture, font and download answers.
-4. **Each changed page as pictures**: a phone width, a tablet width, a desktop width, in each theme
-   and each language. The visible change goes through `qingyi:finish-check`. Every text exists in
+4. **Each changed page as pictures**: a phone, a tablet and a desktop width (375, 768 and 1440 pixels
+   where the project names none), in each theme and each language. The visible change goes through `qingyi:finish-check`. Every text exists in
    every language.
 5. By keyboard alone, and with reduced motion, where the change is something one operates.
 6. Title, description, preview picture, `sitemap.xml` and `robots.txt`, when pages were added,
    renamed or removed.
 
 **For a pull request**: 1 to 5 for the pages the change touches, before (the base's build) and after
-(the branch's build), at the same widths.
+(the branch's build), at the same widths. There is no package: the commit and the name of the built
+script file say which build is shown. The merge publishes, so the owner's look at the local build
+comes before it.
 
 ## Update from the previous version
 

@@ -24,16 +24,19 @@ version number, the upload to the host's store, the tag that builds the package.
   without it.
 - **Where the user's own copy comes from**: their installed plugin is the published version, not the
   working copy.
+- **Stores beside the public source**, each with its own package, review and version.
 
 ## Decisions
 
-The version always changes, also for a change of one text: without it nobody gets the change. A
+The version always changes, also for a change of one text: without it nobody gets the change, and new installs get the new content under the old number. A
 renamed or removed command, skill, setting or widget is a breaking change.
 
 ## The package
 
 What the host takes: the folder at the released commit, `vsce package`'s `.vsix`, the zip, the
-`.rmskin`. List its files: nothing private, nothing missing that a file inside points to.
+`.rmskin`. List its files: nothing private, nothing missing that a file inside points to. A Claude Code
+plugin whose marketplace entry has `"source": "./"` ships every tracked file of the repository, local
+settings and notes too.
 
 ## Proof
 
@@ -54,6 +57,8 @@ What the host takes: the folder at the released commit, `vsce package`'s `.vsix`
 5. Visible parts photographed in the host, in its light and dark theme and at its scalings:
    `qingyi:finish-check`.
 6. The host's log holds no new error.
+7. The hunt, for a plugin made of text: requests in other words, in repositories the text did not think
+   of (no remote, a fork, two kinds, nothing to do).
 
 **For a pull request**: 1 to 3 for the change, 5 when it shows.
 

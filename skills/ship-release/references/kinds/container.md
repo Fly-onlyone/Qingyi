@@ -13,7 +13,7 @@ starts it. Steps are those of `ship-release`.
   it runs as); its health check.
 - Who else takes it: a compose file, a GitHub Action, another image.
 - Whether Docker runs on this machine. Without it, the proof runs in a workflow on a branch or pull
-  request that builds without pushing.
+  request that builds without pushing, and that starts the image too: a build alone proves little.
 
 ## Decisions
 
@@ -49,7 +49,7 @@ volume again: it works, or the notes say that there is no way back.
 
 1. After the push, take the digest from the workflow's output and pull by it on a machine or runner
    that has no copy: `docker pull <image>@sha256:<digest>`. A tag can be reused, a digest is one image
-   (https://docs.docker.com/dhi/core-concepts/digests/).
+   (https://docs.docker.com/dhi/explore/security-concepts/digests/).
 2. Start that one; the program reports the new version.
 3. Every moving tag points at this digest, on every name and platform. The package is public if it is
    meant to be: pull without a login.
@@ -57,7 +57,9 @@ volume again: it works, or the notes say that there is no way back.
 ## Go back
 
 Point the moving tags at the digest that was written down:
-`docker buildx imagetools create --tag <image>:latest <image>@sha256:<old digest>`. Users who pinned
+`docker buildx imagetools create --prefer-index=false --tag <image>:latest <image>@sha256:<old digest>`,
+then see that the tag has that digest (without the switch an image for one platform is wrapped and
+gets a new one). Users who pinned
 the version need a new patch version. On Docker Hub, tags that were set immutable cannot be
 overwritten or deleted (https://docs.docker.com/docker-hub/repos/manage/hub-images/immutable-tags/).
 

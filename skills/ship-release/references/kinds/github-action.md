@@ -1,7 +1,8 @@
 # Kind: GitHub Action
 
-An `action.yml` that other workflows name with `uses:`. Point of no return: the move of the major tag
-(`v1`), because everyone who uses it gets the new code at their next run without doing anything.
+An `action.yml` that other workflows name with `uses:`. Points of no return: the push of the
+exact tag, then the move of the major tag (`v1`), because everyone who uses that one gets the new code
+at their next run without doing anything.
 Steps are those of `ship-release`.
 
 ## Facts and state
@@ -57,7 +58,7 @@ moving tag gets.
 
 ## Go back
 
-Move the major tag to the previous commit, at once when users' jobs fail. Then fix, with a new exact
+Move the major tag to the previous commit, at once when users' jobs fail (step 3 settled it). Then fix, with a new exact
 version.
 
 ## Cannot be undone
