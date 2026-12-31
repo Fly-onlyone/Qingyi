@@ -60,8 +60,7 @@ When adding an option, declare it in `plugin.json`, reference it in the skill, a
   same headings in the same order, because both `SKILL.md` files point to them by name; `windows-app.md` adds one of its
   own. A rule goes into `SKILL.md` only when it holds for every kind. A platform's rule is written with the address of its
   own documentation, and a private project is never named. A new kind needs a row in "The signs" of `kinds.md`.
-- `ship-pr`'s section "Other maintainers' repositories: code only" is named by `global-instructions/CLAUDE.md`: keep
-  its heading.
+- `ship-pr`'s section "Other maintainers' repositories: code only" is named by the user's global rules: keep its heading.
 - `choose-look` uses `sheet.py` and `references/capture.md` of `finish-check`; `finish-check` keeps them. `sheet.py`
   reads the bullets under "## Settled" of a `look.md` and every top-level bullet of a taste file as rows to answer, so
   keep both formats, and write what is not a rule in a taste file as a paragraph.
@@ -80,12 +79,7 @@ When adding an option, declare it in `plugin.json`, reference it in the skill, a
   on this machine refuses the tests too: put a stub `Hyper-V` module with an empty `Get-VM` first on `PSModulePath`.
 - A new skill goes in the skill lists of `plugin.json`, `marketplace.json` (description and keywords) and the README
   (features list and the Per-Skill Dependencies table).
-- `~/.claude/CLAUDE.md` imports `global-instructions/CLAUDE.md` with `@`, not a symlink because Windows refused to
-  open that one ("untrusted mount point"), so an edit there applies to every new session on this machine. Its files
-  `ui-taste.md` and `coding-skills.md` are read on demand, through a line that points to them. Agents of other
-  projects commit a new rule of `ui-taste.md` straight to `master` here, that file alone and without a push, so expect
-  `docs(ui-taste): …` commits that no branch brought in. The scripts
-  it calls live in `global-instructions/scripts/`, and it names them by their full path in `D:/Qingyi`.
+- The user's global rules live in another repository, and no skill here depends on them.
 - `hooks/hooks.json` holds the plugin's hooks; their scripts run with Node. Test one by piping a sample PreToolUse
   input (`{"tool_name":…,"tool_input":…,"cwd":…}`) into it, and live with `claude -p --plugin-dir <Qingyi>`.
 - A skill for maintaining this repository lives in `.claude/skills/`, which the plugin does not ship, and stays out of
