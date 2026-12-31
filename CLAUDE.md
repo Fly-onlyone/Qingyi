@@ -73,7 +73,9 @@ When adding an option, declare it in `plugin.json`, reference it in the skill, a
   (features list and the Per-Skill Dependencies table).
 - `~/.claude/CLAUDE.md` imports `global-instructions/CLAUDE.md` with `@`, not a symlink because Windows refused to
   open that one ("untrusted mount point"), so an edit there applies to every new session on this machine. Its files
-  `ui-taste.md` and `coding-skills.md` are read on demand, through a line that points to them. The scripts
+  `ui-taste.md` and `coding-skills.md` are read on demand, through a line that points to them. Agents of other
+  projects commit a new rule of `ui-taste.md` straight to `master` here, that file alone and without a push, so expect
+  `docs(ui-taste): …` commits that no branch brought in. The scripts
   it calls live in `global-instructions/scripts/`, and it names them by their full path in `D:/Qingyi`.
 - `hooks/hooks.json` holds the plugin's hooks; their scripts run with Node. Test one by piping a sample PreToolUse
   input (`{"tool_name":…,"tool_input":…,"cwd":…}`) into it, and live with `claude -p --plugin-dir <Qingyi>`.
