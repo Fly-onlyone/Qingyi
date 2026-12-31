@@ -1,7 +1,7 @@
 # What a Repository Ships
 
 How a run finds what it is dealing with, from the repository itself. `ship-release` reads this in
-step 1, `ship-pr` in section 1. Each kind then has a file of its own in `kinds/`; load the files of
+step 1, `ship-pr` in section 1, where only the output that the change touches needs its row. Each kind then has a file of its own in `kinds/`; load the files of
 the kinds this run ships or changes, and no others.
 
 ## Find the outputs
@@ -20,13 +20,17 @@ crate. One repository can have several, each with its own kind and its own way o
    4. the manifests ("The signs" below).
 2. **Write one row for each output**: the output, its kind, its way out, its last release (version,
    tag or commit, date), and whether its code or docs changed since then. Rows without a change
-   stay in the list as "not shipped in this run".
+   stay in the list as "not shipped in this run". Compare with what is published and with
+   `origin`'s branch after a `git fetch --prune`, never with the local branch alone: it can be behind,
+   and a release can be waiting in it unpushed.
 3. **Order them.** An output that uses another one goes after it: an action that downloads the
    released build, a guide that describes it, a package that depends on a sister package.
 4. **Say it to the user in one or two sentences** before anything else: "This repository ships two
    things: a Windows app (a `v*` tag starts the release) and a guide site (live on every push to
    `main`). Both changed since 1.4.0."
-5. **Ask only** when nothing published, no workflow and no instruction names an output, or when two
+5. **Nothing changed since the last release?** Then there is nothing to ship. Say so with the proof
+   (what is live is this commit), ask what was meant, and stop there.
+6. **Ask only** when nothing published, no workflow and no instruction names an output, or when two
    of them contradict each other and the history does not settle it. Say what was looked at.
 
 A repository whose output is none of the kinds below: take the nearest file, use its headings as
@@ -53,8 +57,7 @@ its proof and `library.md` for its registry; a Windows app that also has a comma
 ## How it goes out
 
 The way out is separate from the kind. It decides where the **point of no return** lies: the step
-after which others can have the thing, and taking it back is no longer in this run's hands. Every
-check is closed before that step.
+after which others can have the thing. Every check is closed before that step.
 
 | Way out | Point of no return | What the run does |
 |---|---|---|

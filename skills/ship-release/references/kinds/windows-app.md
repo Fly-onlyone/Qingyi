@@ -2,7 +2,7 @@
 
 An installer or a zip that a user downloads and runs. Steps and section names in quotes are those
 of `ship-release`'s `SKILL.md`. A guest test follows `qingyi:clean-vm-test`; load it when the
-project has one.
+project has one, and for a pull request whose proof needs a clean Windows.
 
 ## Facts and state
 
@@ -45,7 +45,7 @@ when done.
 - The screenshots are read as `SKILL.md` says, by the method of `qingyi:clean-vm-test`, "Read to
   find defects", and its report is the one that skill requires (an Artifact `report.html` with a
   link file; `report.md` only as its fallback).
-- After a finding: package again and rerun as "The passes" says under "One fix round, then a
+- After a finding: fix on the main branch, run the checks, package again and rerun as "The passes" says under "One fix round, then a
   selected run", into a new report folder.
 - Keep the guest run short, as `qingyi:clean-vm-test` says in "Keep the run fast".
 - Afterwards the guest is off (`Get-VM`); the VM and its checkpoints stay.

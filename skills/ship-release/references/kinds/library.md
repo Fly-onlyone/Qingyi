@@ -37,12 +37,16 @@ the licence and every asset the code loads are in it; reports, keys and local se
 4. **Projects that use it still compile and pass their tests.** Clone each into a scratch folder and
    point it at the new code: `[patch.crates-io] <name> = { path = "..." }`, `npm install <file.tgz>`,
    `pip install <wheel>`. Cargo uses a patch only when its version fits the requirement; see the
-   local path in the build output before you believe the result.
+   local path in the build output before you believe the result. When it does not fit, change the
+   requirement in the clone and say so. A project that takes the library from git is patched under
+   that address: `[patch."<git url>"]`.
 5. `cargo publish --dry-run`, `npm publish --dry-run`, `twine check dist/*`. None of them tries
    every condition of the real publish, such as the right to publish.
-6. A library of visible parts: its gallery or example app goes through `qingyi:finish-check`.
+6. A library of visible parts: its gallery or example app goes through `qingyi:finish-check`. Without
+   one, a small program outside the repository shows the part, built once against each version.
 
-For a pull request: 1 to 4, for what the change touches, before and after.
+**For a pull request**: 1 to 4 for what the change touches, and 6 when it shows; before and after. The
+version number is often the same on both sides: the commit says which is which.
 
 ## Update from the previous version
 

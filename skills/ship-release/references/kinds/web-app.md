@@ -11,7 +11,8 @@ it the first migration on real data. Often another person merges or deploys; the
 - **Every site or tenant this code serves**, with its address, theme, language and database. One
   change can show on all of them.
 - **What the servers run now**: the commit or tag that is live, not the newest one on the main
-  branch.
+  branch. When nobody and nothing says it, ask who deploys; for a pull request, take the base and
+  say so.
 - **Migrations since that commit**, what they do to existing rows, and how long they take on tables
   of real size.
 - **Settings the new code needs** (environment variables, queues, scheduled jobs, storage links): they
@@ -35,7 +36,8 @@ The exact commit that is deployed, with the assets built as the server builds th
 1. The project's checks, with the lockfile's versions.
 2. **Migrations** three ways: from nothing; from the schema that is live, on data of that version
    with messy and missing values; and where the project has a way down, down and up again. Use a
-   copy or made-up data, never the live database.
+   copy or made-up data, never the live database. A site with a database of its own gets each of
+   the three, and only the changes meant for it.
 3. **Each changed page on every site the code serves** that shows it, at a phone and a desktop width,
    as the roles that see it and one that must not. `qingyi:finish-check` for the visible change.
 4. The paths behind the page: a wrong input, a repeated submit, a missing permission, an expired

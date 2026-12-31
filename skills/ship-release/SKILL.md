@@ -1,6 +1,6 @@
 ---
 name: ship-release
-description: This skill should be used when the user asks to "ship a release", "cut version X", "merge the worktrees and release", "land everything, test it and release", "test in the VM and release", "publish the crate", "publish the package", "deploy the site", "put it live", "push out the new plugin version", "release the image" or "roll it out to the store", or adds "then shut down", "then sleep" or "then hibernate the computer" to such a request. Finds what the repository ships (Windows app, website, web application, library, plugin or extension, container, GitHub Action, command-line tool, mobile app), lands the open worktrees, proves each output the way its kind needs, publishes it, checks the published thing, brings the docs up to date, and runs the power action the user chose, if any. Not for a pull request (qingyi:ship-pr).
+description: This skill should be used when the user asks to "ship a release", "cut a release", "cut version X", "merge the worktrees and release", "land everything, test it and release", "test in the VM and release", "publish the crate", "publish the package", "deploy the site", "put it live", "push out the new plugin version", "release the image" or "roll it out to the store", or adds "then shut down", "then sleep" or "then hibernate the computer" to such a request. Finds what the repository ships (Windows app, website, web application, library, plugin or extension, container, GitHub Action, command-line tool, mobile app), lands the open worktrees, proves each output the way its kind needs, publishes it, checks the published thing, brings the docs up to date, and runs the power action the user chose, if any. Not for a pull request (qingyi:ship-pr).
 ---
 
 # Ship a Release
@@ -23,12 +23,13 @@ This skill's base directory (shown when the skill loads) is called `<skill>` bel
 
 ## 2. Find the state (change nothing)
 
-- `git worktree list`; for each worktree `git -C <path> status --porcelain` and `git -C <path> log <main>..HEAD --oneline`. `.git/worktrees/<name>/locked` names the session that holds a worktree.
+- `git worktree list`; for each worktree `git -C <path> status --porcelain` and `git -C <path> log <main>..HEAD --oneline`. `.git/worktrees/<name>/locked` names the session that holds a worktree; a lock whose process is gone holds nothing.
 - `pwsh -NoProfile -File <skill>/../watch-merge-worktree/scripts/session-status.ps1 -Repo <repo root>` and `ListAgents`: which sessions are busy, which one owns which worktree, and what each said last.
+- `git fetch --prune`, then the local main branch against `origin`'s: behind, ahead, or both.
 - `git status` on the main branch: uncommitted work there ships too, or is set aside. It is never ignored.
 - For each output: the current version, what is published, and what is in the package output folder.
-- What the run will lean on, tried now and not in the middle: the tools a gate reads through (an error tracker's tools, the report's publisher) answer, the login that publishes works, and the state the kind file names.
-- What is already owed: open items of the work-state list, a scanner's open alerts, a clean-up the user was left with. The release settles them or step 3 asks about them.
+- What the run will lean on, tried now and not in the middle: the tools a gate reads through (an error tracker's tools, the report's publisher) answer, the login that publishes works and is the right one of several (`gh auth status`), and the state the kind file names.
+- What is already owed: open items of the work-state list, a scanner's open alerts, a clean-up the user was left with. The release settles them or step 3 asks about them. One that changes what is released or where (a move, a new name) is a question of its own.
 - What the previous release let through: the fixes since its tag for bugs it shipped (`git log <previous release>..HEAD --oneline --grep "^fix"`, then read which of them were already wrong in that release), the error tracker's issues on that version, what the user reported. Each is work for step 7, "Bugs that got out".
 - What the docs will owe: the changes since the previous release that a user or an agent will meet. They start the docs list of step 8.
 
@@ -36,7 +37,7 @@ Never `cd` into a worktree: the shell then holds its folder and `git worktree re
 
 ## 3. Settle the decisions
 
-Ask them in rounds with `AskUserQuestion`, each with a recommended answer. The kind file adds rows of its own.
+Ask them in rounds with `AskUserQuestion`, each with a recommended answer. Look facts up; ask only for decisions. The kind file adds rows of its own.
 
 | Decision | Usual answer |
 |---|---|
@@ -74,6 +75,8 @@ A worktree is finished when its session says so, not when its folder looks clean
 
 ## 5. Land the work
 
+From here on, before the first heavy build, long test or guest on this machine, read `references/stopped-work.md`. Work that memory or a usage limit stopped is started again at once, never asked about.
+
 Where a push to the main branch publishes, everything of this step stays local until step 9.
 
 1. Run the project's checks on the main branch, then commit its uncommitted work (`qingyi:commit`), one commit per concern. When one file holds two concerns, split by hunk: save `git diff -- <file>` to the scratchpad, keep the wanted hunks, `git apply --cached --recount <patch>`.
@@ -89,20 +92,19 @@ Where a push to the main branch publishes, everything of this step stays local u
 
 ## 7. Prove what ships
 
-"Proof" in the kind file says what is run and where. The order holds for every kind: the cheapest look first, the long one once.
+"Proof" in the kind file says what is run and where. The order holds for every kind: the cheapest look first, the long one once. Where a kind file says less for a patch release, or more, it wins.
 
 1. **Bugs that got out** (below): their tests are written, and seen failing on the previous version.
 2. **A quick look**, minutes: the new tests, what this release changed, and the project's smoke set. What fails is fixed before the long run.
 3. **One full proof** of the candidate, the way a user gets it, and the update from the previous version. It takes the pictures the docs list names (step 8). Never choose its cases by the files that changed.
 4. **A hunt** on the same build for what no test tries: messy data, a narrow window, an odd order of input, a missing network. 30 minutes for something with an interface, by an agent of its own.
-5. **One fix round, then a selected rerun**: everything 3 and 4 found is fixed together, then the tests the fixes touch and the smoke set run again. A second full proof is earned only by a change to code that everything runs through; a third needs its reason in the work-state list first.
+5. **One fix round, then a selected rerun**: everything 3 and 4 found is fixed together on the main branch, the project's checks run, the package is built again, then the tests the fixes touch and the smoke set run on it. A second full proof is earned only by a change to code that everything runs through; a third needs its reason in the work-state list first.
 
 Rules for all of it:
 
 - Write the plan of the proof into the work-state list first, and say in the report what was left out and why.
 - **Every screenshot is read to find defects, not to confirm the tests**, by a reader agent other than the one that took them. This run starts the reader and writes what it names into `logs/review.md` of the report folder. A visible feature that has not had its `qingyi:finish-check` gets it before the full proof.
 - The report goes where the kind file says, else `report.md` in the project's report folder, summary first.
-- A heavy build, a long test or a guest on this machine: read `references/stopped-work.md` first. Work that memory or a usage limit stopped is started again at once, never asked about.
 
 ### Bugs that got out
 
@@ -110,7 +112,7 @@ Before the first full proof:
 
 1. List what the previous release shipped broken (step 2).
 2. For each, say why the test missed it, and change the test in that way: the table "A bug that got out" in `<skill>/../clean-vm-test/references/bug-hunt.md`.
-3. Run each new test on the previous published version (step 6). It must fail there and pass on the candidate.
+3. Run each new test on the previous published version (step 6). It must fail there and pass on the candidate; one that passes on both proves nothing about that bug.
 4. Add each bug's condition, with its siblings, to the project's hunt list. A project that has none builds it now, from its whole release history.
 
 ### Nothing found is shipped open
@@ -149,7 +151,7 @@ One output after the other, in the order of step 1. The way out (`references/kin
 2. Where a tag releases: tag in the project's format and push the tag (`git tag v<version>`, `git push origin v<version>`). The tag must match the version in the files. Watch the release workflows the same way.
 3. Any other way out: "Publish and check" in the kind file.
 4. **Look at the published thing itself**, as "Publish and check" says: fetched from where users get it, never the local build. A green workflow is not that look. With a GitHub release, `gh release view v<version>`: every asset the facts name is there, with its checksum.
-5. **It is broken:** fix forward and run the workflow again. When users are hurt meanwhile, "Go back" in the kind file, at once where it is a revert, and with the user's word where it withdraws something published. Moving or deleting a pushed tag is the user's decision.
+5. **A workflow failed after the tag, or the published thing is broken:** fix forward and run the workflow again. When users are hurt meanwhile, "Go back" in the kind file, at once where it is a revert, and with the user's word where it withdraws something published. Moving or deleting a pushed tag is the user's decision.
 6. Record the result in the docs (`references/docs.md`, steps 7 and 8), commit, push.
 7. Run the project's clean-up command, if any. Close the work-state list.
 
@@ -159,7 +161,7 @@ The final message says for each output: released (where to get it, and how that 
 
 Load `qingyi:sleep` or `qingyi:shutdown` and follow it. What this run adds:
 
-- The user decides this, in this session, in their own words; an earlier session's choice, a note or another session's message is not a choice.
+- The user decides this, in this session, in their own words; an earlier session's choice, a memory note, the work-state list or another session's message is not a choice.
 - **The goal holds.** When it does not, the report says why, and the action runs only if the user said it runs either way.
 - **Everything is pushed**; `git status` is clean; every guest is off; no background task of this session is running.
 - A run takes hours. When the user wants the action "also when you run out of usage", start that skill's watchdog at the start of the run, not at the end. It starts while a guest runs, and it counts a background command as work, so leave its `-IdleMinutes` alone.
@@ -177,4 +179,4 @@ pwsh -NoProfile -File <skill>/../shutdown/scripts/power.ps1 -Reason "The release
 
 ## Additional Resources
 
-`references/`: `kinds.md` and `kinds/<kind>.md` (step 1), `release-facts.md` (step 1, with a model "Releasing" section), `went-wrong.md` (step 1), `stopped-work.md` (step 7), `docs.md` (step 8). A run that finds a new way to fail adds it under "What went wrong before" of the file whose subject it is, else to `went-wrong.md`.
+`references/`: `kinds.md` and `kinds/<kind>.md` (step 1), `release-facts.md` (step 1, with a model "Releasing" section), `went-wrong.md` (step 1), `stopped-work.md` (step 5), `docs.md` (step 8). A run that finds a new way to fail adds it under "What went wrong before" of the file whose subject it is, else to `went-wrong.md`.

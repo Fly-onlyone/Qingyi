@@ -14,6 +14,8 @@ version. Steps are those of `ship-release`.
 - **What the last release was**: the commit of the last successful deployment. What differs between
   it and the main branch goes live too, also work that is not from this run. List it.
 - **Local commits on the deploying branch**: any push of that branch publishes all of them.
+- **Personal data on the pages** (addresses, phone numbers, documents to download): what is new
+  since the last release is named to the owner before it goes live.
 - A rule that the owner looks at the local build first.
 
 ## Decisions
@@ -54,9 +56,10 @@ times: open it once in a browser profile that visited the old version, and see t
 ## Publish and check
 
 1. Push or merge as the project does, then wait for the deployment itself, not only for the build:
-   `gh run watch <id> --exit-status`; for GitHub Pages also
-   `gh api repos/<owner>/<repo>/pages/builds/latest` or the deployment's status
-   (https://docs.github.com/en/rest/pages/pages).
+   `gh run watch <id> --exit-status`. For GitHub Pages the newest deployment names the commit that is
+   live: `gh api "repos/<owner>/<repo>/deployments?environment=github-pages&per_page=1"`, then
+   `.../deployments/<id>/statuses`. `pages/builds/latest` speaks only of sites that publish from a
+   branch; on one that a workflow deploys it shows an old build as "built".
 2. Open the live page in a fresh profile. It can take up to 10 minutes to change
    (https://docs.github.com/en/pages/getting-started-with-github-pages/creating-a-github-pages-site).
    Look for something only the new version has: a changed text, the new file name of a script.
