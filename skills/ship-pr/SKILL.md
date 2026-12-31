@@ -46,9 +46,8 @@ In a repository that someone else maintains, contribute code only. This rule hol
 3. **Find the kind of what the change touches**, with `<skill>/../ship-release/references/kinds.md`, and load that kind's file beside it (`kinds/<kind>.md`): section 6 uses its "Proof".
 4. **Read the rules for proof before anything is captured**: which pictures, at which widths, before and after side by side or not, where they are stored, and whether the tracker wants them too.
 5. Read `references/went-wrong.md`: what earlier pull requests met.
-6. Change nothing yet.
 
-## 2. Find the state (change nothing)
+## 2. Find the state (change nothing but fetched refs)
 
 - `git fetch`, then the branch, its base, the commits ahead and behind, and `git status`. Work on a base that moved is rebased before it is validated, not after; a branch with another person's commits is never rebased (`references/hand-over.md`).
 - **The way out**, settled now and told to the user, because it decides what can be delivered at all: `gh api repos/<owner>/<repo> --jq '{permissions, allow_forking}'`, then `git push --dry-run origin "<branch or commit>:refs/heads/<a name not in use>"`. A 403 is no write access; "non-fast-forward" says nothing about access. The dry run does not show branch rules. With several logins, `gh auth status` and the push must mean the same account.
@@ -62,7 +61,7 @@ In a repository that someone else maintains, contribute code only. This rule hol
   | cannot even read it (404) | the wrong account, or no access: ask which login to use |
 
 - The issue, on GitHub or on the project's tracker: read it and every reply, bots included. A review bot's reply often says which part the maintainers want first and which needs their decision. Note the key that branch and title must carry.
-- PRs that already exist: `gh pr list --repo <owner/name> --state all`, once with `--search "<issue number or key>"` and once with `--head "<branch>"`. **Already merged?** After a squash merge git still says "ahead"; only this list shows it. Then there is nothing to ship: say so and stop.
+- PRs that already exist: `gh pr list --repo <owner/name> --state all`, once with `--search "<issue number or key>"` and once with `--head "<branch>"`. **Already merged?** After a squash merge git still says "ahead", and only this list shows it; a push without a PR shows only in `git branch -r --contains <commit>`. Merged, or 0 commits ahead: there is nothing to ship. Say so and stop.
 - What can write: `gh auth status`, whether a fork exists, and whether the GitHub tools at hand may edit a PR in that repository. A token that reads fine can still be refused on an edit; `gh` is the fallback.
 - Another session in the same checkout, or a `.git/index.lock` nobody holds (an empty file, hours old, no git process). Remove only a lock that is proven stale.
 
@@ -105,7 +104,8 @@ Reviewers ask for proof they can attribute. "Needs proof" usually means the proo
 | shows on a screen | pictures before and after (a new screen: after only) with the same steps, data and system settings, at the widths, themes and languages the project or the kind file names, else a narrow and a usual size in light and dark; `qingyi:finish-check` on the feature first; and a test where a program can decide |
 | is behavior nobody can see | a test that fails without the change, with its failure line, and the log, output or measured number before and after |
 | is an interface others build on | the kind file's "Proof": the projects, scripts or workflows that use it still work |
-| is docs only | the page as it renders, each link opened, each command run as written, each claim checked against the code. No build of the product |
+| is docs only | the page as it renders, each link opened, each claim checked against the code, each command run as written, in a throwaway copy when it changes something. No build of the product: steps 1 and 2 below fall away |
+| is text that agents obey (a skill, a rule, a prompt) | fresh sessions with a request in a user's words, some on the base's text and some on the head's: what they do differs as the change says |
 | is CI or build configuration | the run of the changed workflow on this branch, and one that it must fail |
 
 How it is made:
@@ -115,20 +115,20 @@ How it is made:
 3. When the branch needs something that another PR provides, set that up by hand, and say in the PR that it was test setup and not a product step. Never prove one PR with a build that holds two.
 4. Collect the logs before tearing the environment down, and check that what came back is not empty.
 5. Read every screenshot before it goes into a PR.
-6. Anything that uses the user's accounts (a login, a token) is asked every time. Prefer a test account. No credential, sign-in code or account detail goes into a PR, a log excerpt or a screenshot, and no real customer's data.
+6. Anything that uses the user's accounts (a login, a token) is asked every time. Prefer a test account. No credential, sign-in code or account detail goes into a PR, a log excerpt or a screenshot, and no real person's data, the user's phone number and address included.
 7. Everything that was not run goes into the PR under "Not verified", or where the template asks how it was checked, with the reason.
 
 ## 7. Publish
 
-The first outward step (fork, push, PR, comment, an entry in the tracker) waits for the user's word, unless they already gave it for this work.
+The first outward step (fork, push, PR, comment, an entry in the tracker) waits for the user's word, unless they already gave it for this work. Where the project wants its owner to look at the running result before a push, that look comes first, whatever was said.
 
-1. Commit with `qingyi:commit`. One commit per PR is easiest to review.
+1. Commit with `qingyi:commit`. One commit per PR is easiest to review. The version stays as it is, unless the project bumps it in its PRs.
 2. Go the way out of section 2: push the branch, after `gh repo fork --remote --remote-name fork` where it needs a fork. For a colleague's branch or a patch in a comment, `references/hand-over.md` takes the place of steps 3 to 5.
-3. Proof pictures go where the project's rules say. Without a rule: a branch on the fork (or in the repository, where there is none) that holds only the pictures (for example `proof/issue-<n>`), linked by raw URL. They never go into the PR's branch. Check that every URL answers 200; in a private repository, open the PR in a browser that is logged in and see each picture. Where the project files them under the PR's number, open the PR as a draft first.
-4. Write the body from the project's template into a file outside the repository (`references/pr-facts.md` has a skeleton), then `gh pr create --repo <owner/name> --head <branch, or user:branch from a fork> --base <base> --body-file <file>`, with `--draft` as section 3 says.
+3. Proof pictures go where the project's rules say. Without a rule: a branch on the fork (or in the repository, where there is none) that holds only the pictures (for example `proof/issue-<n>`), linked by raw URL. They never go into the PR's branch. Check that every URL answers 200; in a private repository, link `../blob/<branch>/<file>?raw=true` instead, and see each picture in a browser that is logged in. Where the project files them under the PR's number, open the PR as a draft first.
+4. Write the body from the project's template into a file outside the repository (`references/pr-facts.md` has a skeleton), then `gh pr create --repo <owner/name> --head <branch, or user:branch from a fork> --base <base> --body-file <file>`, with `--draft` as section 3 says. Where the merge publishes (a website), the first lines say so.
 5. Use `Fixes #<n>` only when the PR settles the whole issue. Otherwise `Related: #<n>`. A tracker outside GitHub: its key in the branch and the title, as the project writes them.
 6. Comment on the issue, or on the tracker's item, with the PR links and one line each, and the pictures where the project wants them there. State only what was observed, on which build.
-7. Read the PR back: the body renders, the pictures load, the checks started.
+7. Read the PR back: the body renders, the pictures load, the checks started. Where no workflow runs on pull requests, the body says that the local runs are the only checks.
 8. Say which result it is: "opened as pull request #<n>", "pushed to <name>'s pull request" or "handed over as a comment". They are not the same, and only the first is a PR of the user's own.
 
 ## 8. Follow the PR

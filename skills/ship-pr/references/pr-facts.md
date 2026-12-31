@@ -113,6 +113,7 @@ git push --force-with-lease=<branch>:<old sha> fork <branch>
 git clone --depth 1 --single-branch --branch proof/issue-<n> <fork url> <folder outside the repository>
 # First time: create it as an orphan branch (git switch --orphan proof/issue-<n>) in such a clone.
 # Link: https://raw.githubusercontent.com/<user>/<repo>/proof/issue-<n>/<file>.png
+# In a private repository: ../blob/proof/issue-<n>/<file>.png?raw=true
 ```
 
 In PowerShell, a comment body with backticks or `@name` goes through `--body-file`, not `--body`: the shell eats backticks, and a bare `@name` notifies that account.
