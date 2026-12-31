@@ -55,6 +55,13 @@ When adding an option, declare it in `plugin.json`, reference it in the skill, a
   (ship-release uses the scripts of `watch-merge-worktree`, `sleep` and `shutdown` this way; ship-pr and
   watch-merge-worktree use the `power.ps1` of `sleep` and `shutdown` for their power step; free-memory uses the
   host-memory functions of clean-vm-test's `Vm.ps1`, which stay there because projects copy that file).
+- `ship-release` and `ship-pr` cover every kind of project through `skills/ship-release/references/`: `kinds.md` finds
+  the kind, `kinds/<kind>.md` holds what one kind brings, and `ship-pr` reads both from there. Each kind file has the
+  same headings in the same order, because both `SKILL.md` files point to them by name; `windows-app.md` adds one of its
+  own. A rule goes into `SKILL.md` only when it holds for every kind. A platform's rule is written with the address of its
+  own documentation, and a private project is never named. A new kind needs a row in "The signs" of `kinds.md`.
+- `ship-pr`'s section "Other maintainers' repositories: code only" is named by `global-instructions/CLAUDE.md`: keep
+  its heading.
 - `choose-look` uses `sheet.py` and `references/capture.md` of `finish-check`; `finish-check` keeps them. `sheet.py`
   reads the bullets under "## Settled" of a `look.md` and every top-level bullet of a taste file as rows to answer, so
   keep both formats, and write what is not a rule in a taste file as a paragraph.
